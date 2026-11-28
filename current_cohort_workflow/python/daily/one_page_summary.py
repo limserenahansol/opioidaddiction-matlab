@@ -119,19 +119,20 @@ def build(out: Path):
     text(s, 0.4, 1.42, 4.15, 2.0, [
         [("Question: ", {"bold": True}), ("does choosing (earning) morphine build a different motivational phenotype "
                                           "and circuit than getting the same morphine without choice?", {})],
-        [("Design: ", {"bold": True}), ("each ", {}), ("Active", {"bold": True, "color": RED}),
-         (" mouse licks to earn morphine (progressive ratio); its ", {}), ("Passive", {"bold": True, "color": BLUE}),
-         (" partner gets a replay of the same drops (same times, same valve). Choice vs no choice - not drug vs no drug.",
-          {})],
+        [("Design: ", {"bold": True}), ("Active", {"bold": True, "color": RED}),
+         (" mice lick to earn morphine (progressive ratio, PR). On days 6-10 only, each ", {}),
+         ("Passive", {"bold": True, "color": BLUE}),
+         (" mouse gets a replay of its partner's drops (same delivery times from session start, same valve, ~18 min "
+          "later); on every other day both groups earn by their own PR. Choice vs no choice - not drug vs no drug.", {})],
         [("Hypotheses: ", {"bold": True}), ("(1) morphine reinforcement needs voluntary action; (2) withdrawal-driven "
                                             "craving raises re-exposure motivation only in Active mice.", {})],
         [("Then: ", {"bold": True}), ("whole-brain TRAP (which regions) + Xenium (which genes) -> candidate cells -> "
                                       "imaging and silencing.", {})],
-    ], size=10.5, spacing=1.03, name="Aim text")
+    ], size=10, spacing=1.0, name="Aim text")
 
     # ---------------- schedule (top right)
     X0, Y0, W = 4.75, 1.05, 8.2
-    header(s, X0, Y0, W, "Paradigm: 18 days, one 15:10 session a day")
+    header(s, X0, Y0, W, "Paradigm: 18 days, one session a day (15:10 auto-stop; day 13 = 20 min)")
     lab_w = 1.05
     dw = (W - lab_w) / 18
     gy = Y0 + 0.42
@@ -172,18 +173,18 @@ def build(out: Path):
             lab = "TI·Straub"
         if lab:
             text(s, X0 + lab_w + (d - 1) * dw - 0.04, ys, dw + 0.05, 0.25,
-                 [[(lab.replace("·", "\n") if len(lab) > 3 else lab, {"size": 7, "color": MUTED})]],
+                 [[(part, {"size": 7, "color": MUTED})] for part in lab.split("·")],
                  align=PP_ALIGN.CENTER, spacing=0.85, name=f"Assay {d}")
     text(s, X0, ys + 0.47, W, 0.36, [
         [("Session 910 s (day 13 = 20 min: PR over the whole session, all else over the first 15:10) · morphine via the "
-          "valve, 3-4 µL per drop (~16-22 mg/kg/day) · natural reward = water · TI = tail immersion, TST = tail "
+          "valve, 3-4 µL per drop (~16-22 mg/kg/day) · TI = tail immersion, TST = tail "
           "suspension, HOT = hot plate · Straub: this cohort day 9 (previous cohort days 10, 16)",
           {"size": 8.5, "color": MUTED})]], name="Schedule notes")
 
     # ---------------- previous cohort (bottom left)
     BX, BY, BW = 0.4, 3.78, 6.15
-    header(s, BX, BY, BW, "Previous cohort: findings (14 mice: 6 Active, 8 Passive)")
-    tb = s.shapes.add_table(5, 4, Inches(BX + 0.05), Inches(BY + 0.42), Inches(3.05), Inches(1.32)).table
+    header(s, BX, BY, BW, "Previous cohort: 14 mice (6 Active, 8 Passive; 7 Passive from day 14)")
+    tb = s.shapes.add_table(5, 4, Inches(BX + 0.05), Inches(BY + 0.42), Inches(3.05), Inches(1.15)).table
     tb.columns[0].width = Inches(1.05); tb.columns[1].width = Inches(0.62); tb.columns[2].width = Inches(0.68)
     tb.columns[3].width = Inches(0.70)
     prev = [("PR breakpoint", "Active", "Passive", "p"), ("Baseline (Pre 4-5)", "24.5", "25.3", "0.85"),
@@ -197,25 +198,32 @@ def build(out: Path):
             f.color.rgb = rgb("FFFFFF" if i == 0 else (RED if j == 1 else BLUE if j == 2 else TEXT))
             c.fill.solid(); c.fill.fore_color.rgb = rgb(NAVY if i == 0 else ("F6F7F9" if i % 2 else "FFFFFF"))
             c.margin_left = c.margin_right = Inches(0.04); c.margin_top = c.margin_bottom = Inches(0.01)
-    text(s, BX + 0.05, BY + 1.75, 3.05, 0.38, [[("group medians of the mouse phase means (max Trial = rewards); exact "
-                                                "Mann-Whitney, mice as n", {"size": 8, "color": MUTED})]],
+    text(s, BX + 0.05, BY + 1.6, 3.05, 0.38, [[("rewards (max Trial; this cohort's table = rewards + 1): group median of "
+                                                "the mouse phase means; exact Mann-Whitney, mice as n, uncorrected",
+                                                {"size": 8, "color": MUTED})]],
          name="Prev table note")
     text(s, BX + 3.2, BY + 0.4, BW - 3.2, 3.0, [
         [("Choice changes what a mouse works for: ", {"bold": True}),
-         ("Active mice work harder for morphine; Passive mice work harder for water in Withdrawal.", {})],
-        [("Addiction score (EFA): ", {"bold": True}), ("Active 91 vs Passive 33 (p 0.0007).", {})],
-        [("Lick level: ", {"bold": True}), ("a morphine drop keeps Active mice licking (5-23 s) and makes Passive "
-                                            "mice stop (odds x2.6 at 2.6 s); held-out: Active 6/6 (p 0.031), "
-                                            "Passive 7/8 (p 0.055, a trend).", {})],
-    ], size=10, spacing=1.0, name="Prev right text")
-    text(s, BX + 0.05, BY + 2.12, BW - 0.05, 1.15, [
+         ("Active mice work harder for morphine (Equal Access, Re-exposure); the Passive group works harder for the "
+          "natural reward in Withdrawal (days 14-16; it flipped on days 15-16).", {})],
+        [("Addiction score (EFA, built on these 14 mice): ", {"bold": True}),
+         ("Active 91 vs Passive 33, no overlap (p 0.0007).", {})],
+    ], size=9.5, spacing=1.0, name="Prev right text")
+    text(s, BX + 0.05, BY + 1.98, BW - 0.05, 1.32, [
+        [("Lick level (pause model): ", {"bold": True}),
+         ("vs a natural reward, a morphine reward makes Active mice less likely to stop 5-23 s later (odds x0.68 at 9 s) "
+          "and Passive mice more likely to stop 1-8 s later (x2.6 at 2.6 s); in held-out mice the filters beat reward "
+          "rate: Active 6/6 (p 0.031), Passive 7/8 (p 0.055, a trend).", {})],
         [("Pharmacology: ", {"bold": True}), ("no detectable difference while yoked (TI, HOT, TST, Straub; brain morphine "
-                                              "113 vs 141 ng/g, p 0.34); from day 11, when intake is no longer matched, "
-                                              "TI differs (day 11: 4.27 vs 2.27 s, p 0.0013).", {})],
-        [("Brain (TRAP, 20 mice, one phase each): ", {"bold": True}),
-         ("ORBm and BMAp are candidates for opioid seeking (Active > Passive, gap largest at Equal Access; p 0.065 / "
-          "0.050, none survives FDR); COAa runs the other way. Candidates, not proof.", {})],
-    ], size=9.5, spacing=1.0, name="Prev bottom text")
+                                              "in a separate PK cohort of 5 pairs: 113 vs 141 ng/g, p 0.34). From day 11, "
+                                              "when intake is no longer matched: TI higher in Active on day 11 (4.27 vs "
+                                              "2.27 s, p 0.0013) and days 17-18; HOT higher in Passive on day 16, in "
+                                              "Active on day 18.", {})],
+        [("Brain (TRAP cohort, 20 mice, one phase each): ", {"bold": True}),
+         ("ORBm and BMAp (PL weaker) are candidates for opioid seeking - Active peaks at Equal Access, falls to the "
+          "Passive level in Withdrawal, rises at Re-exposure (p 0.065 / 0.050; none of 177 regions survives FDR); "
+          "COAa runs the other way (a lead). Candidates, not proof.", {})],
+    ], size=9, spacing=1.0, name="Prev bottom text")
 
     # ---------------- this cohort (bottom right)
     CX, CW = 6.75, 6.2
@@ -224,12 +232,12 @@ def build(out: Path):
     t2 = s.shapes.add_table(n_r, 5, Inches(CX + 0.05), Inches(BY + 0.42), Inches(CW - 0.1), Inches(0.27 * n_r)).table
     for j, wd in enumerate((1.75, 1.2, 1.2, 0.95, 0.95)):
         t2.columns[j].width = Inches(wd)
-    hdr = ("Phase (days)", "PR Active", "PR Passive grp", "TI Active", "TI Passive")
+    hdr = ("Phase (days)", "PR Active", "PR Passive grp", "TI Active", "TI Passive grp")
     for j, v in enumerate(hdr):
         c = t2.cell(0, j); c.text = v
     for i, (name, days, rew, cell) in enumerate(rows, start=1):
         a, p_ = cell["Active"], cell["Passive"]
-        fmt = lambda t: "-" if t[0] is None else (f"{t[0]:.1f}" if t[1] == t[2] else f"{t[0]:.1f} [{t[1]:.0f}-{t[2]:.0f}]")
+        fmt = lambda t: "-" if t[0] is None else (f"{t[0]:.1f}" if t[1] == t[2] else f"{t[0]:.1f} [{t[1]:.1f}-{t[2]:.1f}]")
         pv = "yoked, no own PR" if name == "Yoked" else fmt(p_)
         vals = (f"{name} ({days})", fmt(a), pv, "-" if a[3] is None else f"{a[3]:.2f} s",
                 "-" if p_[3] is None else f"{p_[3]:.2f} s")
@@ -245,32 +253,36 @@ def build(out: Path):
             c.margin_left = c.margin_right = Inches(0.04); c.margin_top = c.margin_bottom = Inches(0.01)
     ty = BY + 0.42 + 0.27 * n_r + 0.06
     text(s, CX + 0.05, ty, CW - 0.1, 0.3, [[("PR = RequirementLast (rewards + 1), mouse mean per phase, group median "
-                                            "[range]; TI = tail-immersion latency (Baseline = day 5)",
+                                            "[range]; TI = group median of the mouse means (Baseline = day 5)",
                                             {"size": 8, "color": MUTED})]], name="This table note")
     text(s, CX + 0.05, ty + 0.28, CW - 0.1, 1.3, [
-        [("The previous pattern is back: ", {"bold": True}),
-         ("Active > Passive group in Equal Access (no overlap), and reversed on Withdrawal day 1 (the Passive group "
-          "works harder for water) - as in the previous cohort.", {})],
-        [("Exposure: ", {"bold": True}), ("matched while yoked (TI 4.09 vs 4.09 s); from day 11 Active mice earned about "
-                                          "twice the drops (104-114 vs 49-54 on days 11-13).", {})],
-        [("Caution: ", {"bold": True}), ("4 vs 4 mice (smallest exact p 0.029); days 15-18 still to come; the full "
-                                         "analysis and the pooling question come after day 18.", {})],
-    ], size=9.5, spacing=1.0, name="This cohort text")
+        [("So far: ", {"bold": True}),
+         ("Equal Access as in the previous cohort - Active > Passive group, no overlap. Withdrawal day 1 is already "
+          "reversed (Passive group 40.5 vs Active 18.0), earlier than in the previous cohort, which reversed only on "
+          "days 15-16 (day 14 alone: 31.5 vs 29.0 rewards, p 0.45).", {})],
+        [("Exposure: ", {"bold": True}), ("matched while yoked (each Passive mouse got its partner's drops; TI 4.09 vs "
+                                          "4.09 s); from day 11 the Active group earned about twice the drops (104-114 "
+                                          "vs 49-54 on days 11-13, whole sessions).", {})],
+        [("Caution: ", {"bold": True}), ("4 vs 4 mice (smallest exact p 0.029); Withdrawal days 15-16 and Re-exposure "
+                                         "17-18 still to come; the full analysis and the pooling question after day 18.",
+                                         {})],
+    ], size=9, spacing=1.0, name="This cohort text")
 
-    text(s, 0.4, 7.12, 12.5, 0.3, "Sources: C:\\Data\\Nov_2026_XeniumBatch\\PROJECT_KNOWLEDGE_IMPORTANT.md (previous "
-         "cohort §9: N01, EFA, drug filter, pharmacology, TRAP; Nov 2026 and Apr 2026 lab-meeting decks) · this "
+    text(s, 0.4, 7.12, 12.5, 0.3, "Sources: C:\\Data\\Nov_2026_XeniumBatch\\PROJECT_KNOWLEDGE_IMPORTANT.md §9 + §15; Nov "
+         "deck s14, s21-22, s29-30, s33, s73, s88; Apr deck s81; run_009 (TST_HOT_TAIL, session_inventory) · this "
          f"cohort: {pr_name}, "
          "assays\\tail_immersion_all.csv, cohort_manifest.csv · tools\\one_page_summary.py", size=8, color=MUTED,
          name="Footer")
     s.notes_slide.notes_text_frame.text = (
         "EN: Aim, paradigm, previous findings, and this cohort so far on one page. The yoke is only on days 6-10; on "
-        "every other day all mice earn their own reward, so their licks and PR are real. The previous cohort's key "
-        "result - Active > Passive in Equal Access and Re-exposure, reversed in Withdrawal - is back in this cohort "
-        "so far (4 vs 4, exploratory).\n"
+        "every other day all mice earn their own reward, so their licks and PR are real. Two parts of the previous "
+        "result are seen so far: Active > Passive group in Equal Access (no overlap), and a flip in Withdrawal - "
+        "already on day 1, earlier than in the previous cohort (which flipped on days 15-16). Re-exposure (days "
+        "17-18) is still to come. 4 vs 4, exploratory.\n"
         "KR: 목적, 일정, 이전 코호트 결과, 이번 코호트 결과(지금까지)를 한 장에 모았습니다. 요크는 6-10일차뿐이고, "
-        "나머지 날은 모든 쥐가 스스로 핥아 보상을 받으므로 핥기와 PR이 실제 값입니다. 이전 코호트의 핵심 결과 "
-        "(Equal Access와 Re-exposure에서 Active > Passive, Withdrawal에서는 반대)가 이번 코호트에서도 지금까지 "
-        "보입니다 (4 대 4, 탐색적).")
+        "나머지 날은 모든 쥐가 스스로 핥아 보상을 받으므로 핥기와 PR이 실제 값입니다. 이전 결과 중 두 가지가 "
+        "지금까지 보입니다: Equal Access에서 Active > Passive 그룹 (겹침 없음), Withdrawal 역전 - 이번에는 첫날(14일)"
+        "부터로 이전 코호트(15-16일)보다 이릅니다. Re-exposure(17-18일)는 아직입니다. 4 대 4, 탐색적.")
     out.parent.mkdir(parents=True, exist_ok=True)
     prs.save(out)
     return out
