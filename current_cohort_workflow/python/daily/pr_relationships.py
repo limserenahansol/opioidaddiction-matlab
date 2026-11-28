@@ -13,7 +13,7 @@ ALL_mice_longitudinal.csv), so the definitions match:
   reward    by day, as ti_table_days.PHASES: natural reward = Baseline 1-5 + Withdrawal 14-16; morphine = Yoked 6-10 +
             Equal Access 11-13 + Re-exposure 17-18
   x = PR    own PR sessions (Active mice from day 3; Passive mice on days 3-5 and from day 11): RequirementLast
-            (= rewards + 1, the deck's PR; on morphine days = drops earned + 1: the drop count is a dose proxy, the dose itself was never measured)
+            (= rewards + 1, the deck's PR; on morphine days = drops earned + 1; 1 drop = 3-4 µL, about 16-22 mg/kg/day - user 2026-11-28)
             Passive mice on the Yoked days 6-10 have no PR of their own (the partner's replay delivers the drops):
             x = drops delivered in the analysed session + 1 (= the PR of the replayed partner session, so a pair shares
             x). Current cohort: the routine's PR table (partner_pr; checked = delivered + 1); previous cohort: reward
@@ -597,7 +597,7 @@ STYLE = {"Active": dict(m="o", c=GCOL["Active"], fill=True, z=4),
          "Passive": dict(m="o", c=GCOL["Passive"], fill=True, z=3),
          "Passive yoked": dict(m="s", c=GCOL["Passive"], fill=False, z=3)}
 ROW_TITLE = {NAT: "NATURAL REWARD days  (Baseline 3-5 · Withdrawal 14-16)",
-             MOR: "MORPHINE days  (Yoked 6-10 · Equal Access 11-13 · Re-exposure 17-18)  ·  PR = drops earned + 1 (drop count = dose proxy; dose not measured)"}
+             MOR: "MORPHINE days  (Yoked 6-10 · Equal Access 11-13 · Re-exposure 17-18)  ·  PR = drops earned + 1 (1 drop = 3-4 µL, user 11-28)"}
 PANEL_SETS = {NAT: [("Active · natural reward", "Active", "Active"), ("Passive · natural reward", "Passive", "Passive"),
                     ("Both groups · natural reward", "Both", None)],
               MOR: [("Active · morphine", "Active", "Active"), ("Passive · morphine (own PR)", "P own", "Passive"),

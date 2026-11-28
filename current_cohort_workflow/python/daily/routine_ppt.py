@@ -507,7 +507,7 @@ def ti_slide(prs, blank, TIt, foot):
     s = prs.slides.add_slide(blank)
     MS.add_title(s, "Tail immersion per mouse and day",
                  "Latency you sent (s) · small line = change from day 5 (before morphine) · Baseline 1–5 natural reward"
-                 " · Yoked 6–10 morphine · Equal Access 11–13 · Withdrawal 14–16 · Re-exposure 17–18")
+                 " · Yoked 6–10 morphine · Equal Access 11–13 morphine · Withdrawal 14–16 natural reward · Re-exposure 17–18 morphine")
     side = len(days) <= 8                       # the plot fits next to the table
     w0, w1 = 1.45, 0.8
     wd = 0.92 if side else (12.33 - w0 - w1) / len(days)
@@ -820,7 +820,7 @@ def build(days, out: Path, pupil_days=None):
                           (pr_compare(PRT, N, prd[-2]) + wnote + reward_switch(prd[-2], N), {})])
         if N >= 11 and not len(pas_n) and intake_text(PRT, N):
             lines.append([("Morphine drops earned, days 11–%d: " % min(N, 13), {"bold": True}),
-                          (intake_text(PRT, N) + " (intake is matched only on days 6-10)", {})])
+                          (intake_text(PRT, N) + " (whole sessions, day 13 = all 20 min; intake is matched only on days 6-10)", {})])
         ref = MS.read_csv(P / "analysis" / "reference" / "prev_cohort_pr_days3to5.csv", comment="#")
         rr = ref[ref["day"] == N]["req_last_910s"].dropna() if len(ref) else pd.Series(dtype=float)
         if len(rr):
@@ -870,8 +870,8 @@ def build(days, out: Path, pupil_days=None):
     NS = MS.read_csv(DAYS_DIR / "next_steps.csv")
     for r in NS[(NS.get("who", pd.Series(dtype=str)) == "you") & (NS.get("status", "") == "open")].itertuples() \
             if len(NS) else []:
-        if r.what.startswith("Before day"):
-            dec.append([("Soon: ", {"bold": True}), (r.what, {})])
+        if r.what.startswith("Before day"):   # only questions due soon (2026-11-28: the 'you' rows also hold
+            dec.append([("Soon: ", {"bold": True}), (r.what, {})])   # standing reminders - those stay on slide 26-28)
     box(s, 6.75, 2.8, 6.08, 3.0, "Needs your decision", dec or ["Nothing open."], "B42318", "Decision box", size=11)
     has_assays = (DAYS_DIR / f"day{N}" / f"assays_day{N}.csv").exists()
     # the contents line is filled in at the end, from the slides actually made (2026-11-18: more slides, which move

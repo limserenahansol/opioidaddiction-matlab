@@ -334,6 +334,8 @@ def off_eye_decision(day, cage, mouse):
     for every whole-eye session, also for 9670f black, whose day-6 answer came on 11-19."""
     for r in CC.read_rows(P / "analysis" / "days" / "qc_decisions.csv", warn=None,
                           need=("cage", "mouse", "cat", "decision")):
+        if "applied by claude" in str(r.get("source", "")).lower():   # 2026-11-28 (second check T06): not the user's
+            continue
         if (r["cat"].strip().lower() == "off_eye" and r["cage"].strip().lower() == str(cage).lower()
                 and r["mouse"].strip().lower() == str(mouse).lower()
                 and (not str(r.get("day", "")).strip() or int(r["day"]) == int(day))):

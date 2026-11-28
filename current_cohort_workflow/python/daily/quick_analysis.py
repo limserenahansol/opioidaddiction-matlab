@@ -1030,7 +1030,7 @@ def fig_day_summary_table(root: Path, d, Md: pd.DataFrame, MDall: pd.DataFrame, 
                                 "check": "#fff1c2", "guess": "#f9d2cd", "no_pupil": "#f9d2cd"}.get(txt, "white"))
     task = ", ".join(sorted(set(m["task"].astype(str))))
     ax.set_title(f"day {d}  -  {len(m)} mice  ({task}; first 15 min 10 s; licks: Saleae contacts, Python valid; "
-                 f"*old method = Lick_TTL read at every camera frame, whole session; PR breakpoint = max PR trial; "
+                 f"*old method = Lick_TTL read at every camera frame, whole session; PR breakpoint = RequirementLast (rewards + 1); "
                  f"group rows: lick columns without Passive replays, pupil columns without the whole-eye mice)",
                  fontsize=10, loc="left")
     MD = MDall.copy()
