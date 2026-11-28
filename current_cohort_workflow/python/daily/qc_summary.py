@@ -325,6 +325,12 @@ def one_session(s, d, c, m, q, pr, keys):
         F.append((1, "filename", f"'{s.session}'",
                   f"file name '{s.session}' does not name the mouse; filed as {c} {m} by start time"))
         handled.add("B cage/mouse")
+    elif "B cage/mouse" in items and "session_aliases.csv" in texts.get("B cage/mouse", ""):
+        # 2026-11-28 (day 15: 9670grren1 / 9670grren2 - the user wrote "I typo _9670grren1_prday15"): a name the user
+        # told us about is filed by session_aliases.csv -> known (yellow), not red
+        F.append((1, "filename", f"'{s.session}'",
+                  f"file name '{s.session}' has a typo; filed as {c} {m} by session_aliases.csv (the user told us)"))
+        handled.add("B cage/mouse")
     for it in items:
         if it not in handled:
             F.append((2, "check_open", it, f"CHECK {it}: {texts.get(it, '(see the session check report)')[:150]}"))

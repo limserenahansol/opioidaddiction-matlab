@@ -90,6 +90,25 @@ UNNAMED = re.compile(r"^(\d{4}-\d{2}-\d{2})_\d{2}-\d{2}-\d{2}\.(mp4|avi|mov)$", 
 
 
 # ----------------------------------------------------------------------------------------------- small readers
+_ALIASES = None
+
+
+def session_aliases() -> dict:
+    """{file stem (lower case): (cage, mouse)} from <project>/session_aliases.csv (session,cage,mouse), the routine's
+    own alias list (daily_summary.resolve_mouse_names). Added 2026-11-28 (day 15 typo names 9670grren1 / 9670grren2)."""
+    global _ALIASES
+    if _ALIASES is None:
+        _ALIASES = {}
+        f = P / "session_aliases.csv"
+        if f.exists():
+            import csv
+            with open(f, encoding="utf-8-sig") as fh:
+                for r in csv.DictReader(fh):
+                    if (r.get("session") or "").strip():
+                        _ALIASES[r["session"].strip().lower()] = (r["cage"].strip().lower(), r["mouse"].strip().lower())
+    return _ALIASES
+
+
 def who(name: str):
     """(cage, mouse, day) shown in a file name: cage + colour anywhere ('9670fgreen' = green1), 'dayN' anywhere"""
     s = name.lower()
@@ -415,12 +434,17 @@ def evaluate_day(day: int, X: Ctx) -> list:
         add("A1 present", cage, mouse, "FAIL" if prob else "PASS",
             "; ".join(prob) if prob else ("log + .sal + csv + video" if vids else "log + .sal + csv, no video (listed)"))
         # A2
-        bad = []
+        bad, aliased = [], []
         for f in [*logs, *sals, *vids]:
             c, m, d = who(f.name)
+            al = session_aliases().get(f.stem.lower())     # 2026-11-28: a typo the user told us about (day 15)
+            if al is not None:
+                c, m = al
+                aliased.append(f.name)
             if (c, m) != (cage, mouse) or d != day:
                 bad.append(f"{f.name} -> {c} {m} day {d}")
-        add("A2 names", cage, mouse, "FAIL" if bad else "PASS", "; ".join(bad) if bad else "names = folder")
+        add("A2 names", cage, mouse, "FAIL" if bad else "PASS", "; ".join(bad) if bad else (
+            "names = folder" + (f" (session_aliases.csv: {', '.join(sorted(set(aliased)))})" if aliased else "")))
         if not logs:
             continue
         L = X.logs.get(logs[0]) or read_log(logs[0])
