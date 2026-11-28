@@ -114,8 +114,28 @@ def same_file(a: Path, b: Path) -> bool:
     return b.exists() and a.stat().st_size == b.stat().st_size
 
 
+ASSAY_NAME_FIXES = P / "tst_video" / "name_fixes.csv"   # added 2026-11-28 (as straub_video/name_fixes.csv)
+
+
+def assay_name_fixes() -> dict:
+    """{original file name (lower case): (assay, cage folder, mouse folder, day)} for the approved rows of
+    tst_video/name_fixes.csv (columns file, assay, cage, mouse, day, approved, note): a TST / HOT recording that belongs
+    to another day or mouse than its name says. Added 2026-11-28 (user: "I also did TST ... please use this straub and
+    TST for day16 data" - TST filmed on day 15 is the day-16 TST). The original keeps its name; its copy is renamed."""
+    if not ASSAY_NAME_FIXES.exists():
+        return {}
+    out = {}
+    with open(ASSAY_NAME_FIXES, newline="", encoding="utf-8-sig") as fh:
+        for r in csv.DictReader(fh):
+            if (r.get("approved") or "").strip() and (r.get("file") or "").strip():
+                out[r["file"].strip().lower()] = (r["assay"].strip().lower(), r["cage"].strip(), r["mouse"].strip(),
+                                                  int(r["day"]))
+    return out
+
+
 def arrange(day: int, srcs, mice, apply: bool, log: list):
     n = 0
+    fixes = assay_name_fixes()
     for src in srcs:
         if not src.is_dir():
             continue
@@ -123,7 +143,8 @@ def arrange(day: int, srcs, mice, apply: bool, log: list):
         for v in sorted(cands):
             if v.suffix.lower() not in VIDEO_EXT:
                 continue
-            assay, cage, mouse, d = parse(v.stem, mice)
+            fx = fixes.get(v.name.lower())
+            assay, cage, mouse, d = fx if fx is not None else parse(v.stem, mice)
             if assay is None or d != day:
                 continue
             if cage is None or mouse is None:
@@ -132,7 +153,10 @@ def arrange(day: int, srcs, mice, apply: bool, log: list):
             if time.time() - v.stat().st_mtime < 120:
                 log.append(f"  {v.name}: written less than 2 min ago (still recording?) - next run")
                 continue
-            dst = P / ("tst_video" if assay == "tst" else "hp_video") / f"day{day}" / cage / mouse / v.name
+            if fx is not None:
+                log.append(f"  {v.name}: name fixed by tst_video/name_fixes.csv -> {assay.upper()} {cage} {mouse} day {d}")
+            dst = P / ("tst_video" if assay == "tst" else "hp_video") / f"day{day}" / cage / mouse / (
+                f"{cage}{mouse}_{assay.upper()}_day{d}{v.suffix.lower()}" if fx is not None else v.name)
             if same_file(v, dst):
                 continue
             if dst.exists():
