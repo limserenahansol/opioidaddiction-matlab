@@ -100,35 +100,28 @@ def unreliable_tst_days() -> set:
     return out
 
 
-def floor_rule_days() -> set:
-    """days listed in straub_video/final_rule_by_day.csv with tail_on_floor = 'no Straub' (2026-11-29)"""
+def _rule_rows() -> dict:
+    """last row per day of straub_video/final_rule_by_day.csv - the row straub_day.final_rules() uses (fix check)"""
     f = P / "straub_video" / "final_rule_by_day.csv"
-    out = set()
+    out = {}
     if f.exists():
-        R = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("")
-        for q in R.itertuples():
+        for q in pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("").to_dict("records"):
             try:
-                if q.tail_on_floor.strip().lower() == "no straub":
-                    out.add(int(q.day))
-            except (ValueError, AttributeError):
+                out[int(str(q.get("day", "")).strip())] = q
+            except ValueError:
                 continue
     return out
 
 
+def floor_rule_days() -> set:
+    """days whose rule row says tail_on_floor = 'no Straub' (2026-11-29, user, day 16)"""
+    return {d for d, q in _rule_rows().items() if str(q.get("tail_on_floor", "")).strip().lower() == "no straub"}
+
+
 def vertical_rule_days() -> set:
-    """days of straub_video/final_rule_by_day.csv with vertical_body = 'no Straub' (2026-11-29 later, user, day 16)"""
-    f = P / "straub_video" / "final_rule_by_day.csv"
-    out = set()
-    if f.exists():
-        R = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("")
-        if "vertical_body" in R.columns:
-            for q in R.itertuples():
-                try:
-                    if q.vertical_body.strip().lower() == "no straub":
-                        out.add(int(q.day))
-                except (ValueError, AttributeError):
-                    continue
-    return out
+    """days whose rule row ALSO says vertical_body = 'no Straub' (2026-11-29 later, user, day 16)"""
+    return {d for d, q in _rule_rows().items() if str(q.get("tail_on_floor", "")).strip().lower() == "no straub"
+            and str(q.get("vertical_body", "")).strip().lower() == "no straub"}
 
 def last_day() -> int:
     filed = [int(p.name[3:]) for p in (P / "python").glob("day*") if p.name[3:].isdigit()]
@@ -178,7 +171,8 @@ def collect(days) -> pd.DataFrame:
         f = DAYS_DIR / f"day{d}" / f"straub_day{d}.csv"
         if f.exists():
             for _, r in pd.read_csv(f, dtype={"cage": str}).iterrows():
-                v = num(r.get("straub_final_pct"))       # 2026-11-23: final = hand (counting frames) or auto v9.1
+                v = num(r.get("straub_final_pct"))       # 2026-11-23: final = hand (counting frames) or auto v9.1;
+                #                                          2026-11-29: or the day rule (day 16: Straub time / all time)
                 add(d, r["cage"], r["mouse"], "straub_pct", v if np.isfinite(v) else num(r.get("auto_straub_pct")),
                     f"analysis/days/day{d}/straub_day{d}.csv")
         f = DAYS_DIR / f"day{d}" / f"assays_day{d}.csv"
@@ -216,7 +210,7 @@ def panel(ax, D, key, title, ylabel, note, yr, first):
     fe = filmed_elsewhere() if kind else {}                   # 2026-11-29: day-16 TST + Straub filmed on day 15
     extra = [f"day {d} = filmed on day {', '.join(map(str, sorted(fe[(kind, d)])))}" for d in dd if (kind, d) in fe]
     if key == "straub_pct":                                # 2026-11-29: the user's per-day floor rule
-        extra += [f"day {d}: tail on floor + rearing = no Straub" + chr(10) + "(Straub time / all time)"
+        extra += [f"day {d}: tail on floor + rearing / grooming = no Straub" + chr(10) + "(Straub time / all time)"
                   if d in vertical_rule_days() else f"day {d}: tail on floor = no Straub" for d in dd if d in floor_rule_days()]
     if key == "tst_nonmoving_pct":                         # 2026-11-29: automatic TST judged not reliable
         extra += [f"day {d} = automatic, NOT reliable (hand score pending)" for d in dd if d in unreliable_tst_days()]

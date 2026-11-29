@@ -46,7 +46,10 @@ For day N, like the HOT step of assays_day.py (that file is not changed):
     frames). Day 16 (user: "do straub again only d16 and put this all inno straub", then 'vertical frames also no
     Straub'). The tail criterion (v9.1) is unchanged.
  5. TABLE: analysis/days/day<N>/straub_day<N>.csv: seconds scored, straub_pct (key 'a'), straub_free_pct (no key),
-    other keys % (should be 0; '!!' if not), auto_straub_pct, auto_measured_pct, tail-immersion latency of the day.
+    other keys % (should be 0; '!!' if not), auto_straub_pct, auto_measured_pct, tail-immersion latency of the day,
+    auto_straub_pct_all_frames, auto_straub_pct_all_time (2026-11-29), straub_rule, straub_final_pct + _source.
+    A hand score on a vertical-body-rule day counts the user's own key presses over all frames (also during rearing /
+    grooming: the user's judgement wins; ask the user if such a score appears).
 Dry run unless --apply. Windows idle priority.
 usage: python straub_day.py --day 10 [--src <folder> ...] [--seconds 300] [--apply]
 """
@@ -252,6 +255,10 @@ def table(day: int, mice, log: list):
                                f"{len(names)} Straub videos / scores for one mouse-day; the daily table keeps the first "
                                "by name (a hand score: the last by name; Step 02: the newest file) - please say which "
                                "one to use", "; ".join(names), True, log)
+    rule0 = final_rules().get(day)                   # fix check 2026-11-29: say when a rule row is ignored
+    if rule0 and len(rule0) > 2 and rule0[2].lower() == "no straub" and rule0[0].lower() != "no straub":
+        log.append(f"  !! day {day}: vertical_body = 'no Straub' is used only together with tail_on_floor = 'no Straub' "
+                   "- ignored (straub_video/final_rule_by_day.csv)")
     rows = []
     for cage in sorted(mice):
         for mouse in sorted(mice[cage]):
@@ -267,7 +274,7 @@ def table(day: int, mice, log: list):
                 r["auto_straub_pct_all_frames"] = au.get("straub_pct_all_frames")   # v9.1, previous cohort's way
                 r["auto_version"] = au.get("version") or ("v8h" if "v8" in str(au.get("rule", "")) else "")
                 fcsv0 = autos_frames.get((cage, mouse))      # 2026-11-29 (later): Straub frames / ALL frames
-                if fcsv0 is not None:
+                if fcsv0 is not None and "state" in pd.read_csv(fcsv0, nrows=0).columns:   # fix check: guard
                     st0 = pd.read_csv(fcsv0, usecols=["state"]).state.to_numpy(dtype=float)
                     if len(st0):
                         r["auto_straub_pct_all_time"] = round(100 * float(np.sum(st0 == 1)) / len(st0), 1)
@@ -329,17 +336,24 @@ def table(day: int, mice, log: list):
                     r["straub_final_source"] = (f"automatic {r.get('auto_version') or ''}, tail on the floor = no "
                                                 "Straub (straub_video/final_rule_by_day.csv)")
                 if len(rule) > 2 and rule[2].lower() == "no straub":     # 2026-11-29 (later): rearing / grooming too
-                    r["straub_rule"] = f"tail on the floor + vertical body = no Straub ({rule[1]})"
+                    vlab = f"tail on the floor + vertical body = no Straub ({rule[1]})"   # fix check: label only if applied
                     if str(r.get("straub_final_source", "")).startswith("hand") and r.get("straub_pct") is not None:
+                        r["straub_rule"] = vlab
                         r["straub_final_pct"] = r["straub_pct"]
                         r["straub_final_source"] = ("hand score, all frames (vertical body = no Straub, "
                                                     "straub_video/final_rule_by_day.csv)")
                     elif str(r.get("straub_final_source", "")).startswith("automatic") and \
                             r.get("auto_straub_pct_all_time") is not None:
+                        r["straub_rule"] = vlab
                         r["straub_final_pct"] = r["auto_straub_pct_all_time"]
                         r["straub_final_source"] = (f"automatic {r.get('auto_version') or ''}, tail on the floor and "
                                                     "vertical body = no Straub: Straub frames / all frames "
                                                     "(straub_video/final_rule_by_day.csv)")
+                    elif au:                                  # fix check: never label a value it did not make
+                        log.append(f"  !! {cage} {mouse}: the vertical-body rule of day {day} was NOT applied (no v9.1 "
+                                   "frames file with a 'state' column) - the floor-rule value is kept")
+                        r["straub_note"] = (str(r.get("straub_note", "") or "") + " vertical-body rule not applied "
+                                            "(no frames file)").strip()
             else:
                 r["straub_rule"] = "v9.1 default: tail on the floor not counted" if au and not r.get("straub_file") else ("hand score (a tail on the floor is 'no key' = no Straub)" if r.get("straub_file") else "")
             r["tail_immersion_s"] = tail.get((cage, mouse), "")

@@ -814,6 +814,26 @@ def evaluate_day(day: int, X: Ctx) -> list:
             ok = mine is not None and tab is not None and abs(mine - tab) <= 0.1
             add("C5 straub", cage, mouse, "PASS" if ok else "FAIL",
                 f"auto Straub {mine} % from {fr[0].name} vs table {tab}")
+            # C5b (2026-11-29 fix check): the FINAL value follows the day rule (straub_video/final_rule_by_day.csv)
+            if len(sr_) and not str(sr_.iloc[-1].get("straub_final_source", "") or "").startswith("hand") and \
+                    "state" in pd.read_csv(fr[0], nrows=0).columns:
+                stt = pd.to_numeric(pd.read_csv(fr[0], usecols=["state"]).state, errors="coerce")
+                rr = {}
+                rf_ = P / "straub_video" / "final_rule_by_day.csv"
+                if rf_.exists():
+                    for q_ in pd.read_csv(rf_, dtype=str, encoding="utf-8-sig").fillna("").to_dict("records"):
+                        if str(q_.get("day", "")).strip() == str(day):
+                            rr = q_
+                fl_r = str(rr.get("tail_on_floor", "")).strip().lower() == "no straub"
+                vt_r = fl_r and str(rr.get("vertical_body", "")).strip().lower() == "no straub"
+                S1, N0, FL = float((stt == 1).sum()), float((stt == 0).sum()), float((stt == -2).sum())
+                den = len(stt) if vt_r else (S1 + N0 + FL) if fl_r else (S1 + N0)
+                exp = round(100 * S1 / den, 1) if den else None
+                fin = num(sr_.iloc[-1].get("straub_final_pct"))
+                ok2 = exp is not None and fin is not None and abs(exp - fin) <= 0.15
+                add("C5b straub final", cage, mouse, "PASS" if ok2 else "FAIL",
+                    f"final {fin} % vs " + ("Straub / all frames" if vt_r else "Straub / (Straub + no + floor)" if fl_r
+                                           else "Straub / (Straub + no)") + f" = {exp} % from {fr[0].name}")
     return rows
 
 

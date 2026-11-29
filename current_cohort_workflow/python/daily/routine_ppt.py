@@ -240,6 +240,12 @@ def count_files(folder: Path, pattern="*.png"):
 
 
 # ---------------------------------------------------------------- slides
+
+def _vrule(ST) -> bool:
+    """2026-11-29 (fix check): the day's Straub table carries the user's 'vertical body = no Straub' rule"""
+    return bool(ST is not None and "straub_rule" in ST.columns and
+                ST.straub_rule.astype(str).str.contains("vertical body = no Straub").any())
+
 def assays_slide(prs, blank, N, foot):
     """Assays of day N (added 2026-11-18, TST/HP days 5, 10, 13, 16, 18; tail immersion every day from day 5):
     analysis\\days\\dayN\\assays_dayN.csv from assays_day.py. Green = present (TST: the tracked blob is the mouse),
@@ -266,7 +272,7 @@ def assays_slide(prs, blank, N, foot):
                      else "rearing / grooming not counted; " + (
                          "a tail on the floor = no Straub today - your rule, straub_video/final_rule_by_day.csv"
                          if ST is not None and "straub_rule" in ST.columns and
-                         ST.straub_rule.astype(str).str.contains("no Straub").any()
+                         ST.straub_rule.astype(str).str.startswith("tail on the floor").any()   # fix check
                          else "tail-on-floor frames not counted")) + "), or your hand score where you scored")
                   if ST is not None else ""))
     hot_cols = [c for c in A.columns if c.startswith("hot_pct_")]
@@ -340,6 +346,7 @@ def assays_slide(prs, blank, N, foot):
             q = q.iloc[0].to_dict() if len(q) else {}
             # 2026-11-23: the FINAL Straub % (hand score over the counting frames where the user scored, else the
             # automatic v9.1 value), with where it comes from and the automatic run's frames that were not counted
+            # 2026-11-29: a day rule (straub_video/final_rule_by_day.csv) can change it - day 16: Straub time / all time
             fin = num(q.get("straub_final_pct"))
             sp = fin if fin == fin else num(q.get("auto_straub_pct"))
             ms_, vt, fl = (num(q.get("auto_measured_pct")), num(q.get("auto_vertical_not_counted_pct")),
@@ -347,13 +354,14 @@ def assays_slide(prs, blank, N, foot):
             src_ = str(q.get("straub_final_source", "") or "")
             if src_.startswith("hand"):
                 cf = num(q.get("counting_frames_pct"))
-                chk_ = "your hand score" + (f" over the counting {cf:.0f} % of frames" if cf == cf else "")
+                chk_ = ("your hand score, all frames (your day rule)" if "all frames (vertical body" in src_ else
+                        "your hand score" + (f" over the counting {cf:.0f} % of frames" if cf == cf else ""))
             else:
                 ver = str(q.get("auto_version", "") or "auto")
                 if "vertical body = no Straub" in str(q.get("straub_rule", "") or ""):   # 2026-11-29 (later)
                     chk_ = (f"auto {ver} · tail on the floor + rearing / grooming = no Straub (your rule) · "
                             f"Straub time ÷ all time" if sp == sp else "-")
-                elif "no Straub" in str(q.get("straub_rule", "") or ""):    # 2026-11-29: the user's day-16 rule
+                elif str(q.get("straub_rule", "") or "").startswith("tail on the floor"):   # the user's day-16 floor rule
                     chk_ = (f"auto {ver} · tail on the floor = no Straub (your rule) · not counted: vertical {vt:.0f} %"
                             if sp == sp else "-")
                 else:
@@ -378,9 +386,11 @@ def assays_slide(prs, blank, N, foot):
                               f"TST examples: analysis\\tst\\day{N}\\examples\\" if tst_day else ")") +
                 f" · table: analysis\\days\\day{N}\\assays_day{N}.csv" + (" · yellow TST = the camera moved during that "
                 "video (moved frames aligned before scoring), or >= 1 % 'not mouse' that Claude checked "
-                "(analysis\\tst\\tst_checks.csv); red = not checked yet" if tst_day else "") + (" · yellow Straub = your hand score (over the counting frames)" if ST is not None
+                "(analysis\\tst\\tst_checks.csv); red = not checked yet" if tst_day else "") + (" · yellow Straub = your hand score (" + ("all frames today, your rule" if _vrule(ST) else "over the counting frames")
+                                    + ")" if ST is not None
                                     else "") + (f" · Straub: analysis\\days\\day{N}\\straub_day{N}.csv, frames + traces in "
-                                    f"analysis\\straub_auto\\day{N}\\ (vertical = rearing / grooming frames, not counted)"
+                                    f"analysis\\straub_auto\\day{N}\\ (vertical = rearing / grooming frames" +
+                                    (": no Straub today, your rule)" if _vrule(ST) else ", not counted)")
                                     if ST is not None else ""), size=10, color=MUTED, name="Assays note")
     MS.add_footer(s, foot)
     return True

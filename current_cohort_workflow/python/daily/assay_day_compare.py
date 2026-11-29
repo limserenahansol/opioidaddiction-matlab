@@ -6,7 +6,8 @@ assay_day_compare.py - TST, hot plate and Straub tail of two (or more) assay day
   hot plate  non-moving %, the user's hand score, first 30 s (assays_dayN.csv, hot_pct_Non-moving) - the two measures
              the previous pipeline's dashboard shows; the other hot-plate behaviours are in the csv
   Straub     % of the first 5 min, final value (analysis/days/dayN/straub_dayN.csv straub_final_pct: automatic v9.1, or
-             the user's hand score over the counting frames), on every day that has one (first Straub day = 9)
+             the user's hand score over the counting frames; a day rule in straub_video/final_rule_by_day.csv can
+             change it - day 16: Straub time / all time, user 2026-11-29), on every day that has one (first = 9)
 One line per mouse (Active red, Passive blue, as cohort_plots.py), thick = group median.
 usage: python assay_day_compare.py --days 5 10   -> analysis/days/assay_compare_days5-10.png + .csv
 """
@@ -73,35 +74,28 @@ def unreliable_tst_days() -> set:
     return out
 
 
-def floor_rule_days() -> set:
-    """days listed in straub_video/final_rule_by_day.csv with tail_on_floor = 'no Straub' (2026-11-29)"""
+def _rule_rows() -> dict:
+    """last row per day of straub_video/final_rule_by_day.csv - the row straub_day.final_rules() uses (fix check)"""
     f = P / "straub_video" / "final_rule_by_day.csv"
-    out = set()
+    out = {}
     if f.exists():
-        R = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("")
-        for q in R.itertuples():
+        for q in pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("").to_dict("records"):
             try:
-                if q.tail_on_floor.strip().lower() == "no straub":
-                    out.add(int(q.day))
-            except (ValueError, AttributeError):
+                out[int(str(q.get("day", "")).strip())] = q
+            except ValueError:
                 continue
     return out
 
 
+def floor_rule_days() -> set:
+    """days whose rule row says tail_on_floor = 'no Straub' (2026-11-29, user, day 16)"""
+    return {d for d, q in _rule_rows().items() if str(q.get("tail_on_floor", "")).strip().lower() == "no straub"}
+
+
 def vertical_rule_days() -> set:
-    """days of straub_video/final_rule_by_day.csv with vertical_body = 'no Straub' (2026-11-29 later, user, day 16)"""
-    f = P / "straub_video" / "final_rule_by_day.csv"
-    out = set()
-    if f.exists():
-        R = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("")
-        if "vertical_body" in R.columns:
-            for q in R.itertuples():
-                try:
-                    if q.vertical_body.strip().lower() == "no straub":
-                        out.add(int(q.day))
-                except (ValueError, AttributeError):
-                    continue
-    return out
+    """days whose rule row ALSO says vertical_body = 'no Straub' (2026-11-29 later, user, day 16)"""
+    return {d for d, q in _rule_rows().items() if str(q.get("tail_on_floor", "")).strip().lower() == "no straub"
+            and str(q.get("vertical_body", "")).strip().lower() == "no straub"}
 
 def groups():
     G = pd.read_csv(P / "cohort_manifest.csv", dtype=str).fillna("")

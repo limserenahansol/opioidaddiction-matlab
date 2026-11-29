@@ -23,7 +23,8 @@ ALL_mice_longitudinal.csv), so the definitions match:
   TI        Immersion_Latency_s                      TST / HOT  TST_Pct_Non_moving / HOT_Pct_Non_moving (%)
   Straub    tail-up % = 100 - STRAUB_Pct_Non_moving (hand scores; the user's rule; the old deck's VTTA_PK1 plot used
             Non_moving, so its sign is reversed); current cohort: straub_dayN.csv straub_final_pct (automatic v9.1, or
-            the user's hand score over the counting frames), because Step 02 has no automatic Straub
+            the user's hand score over the counting frames; day 16: Straub time / all time, the user's rule of
+            2026-11-29), because Step 02 has no automatic Straub
   pupil     session mean pupil (px) as % of the mouse's own days 1-5 mean (px differ between mice: camera geometry);
             pupil change at reward = mean pupil 0.5-2 s after a reward minus the 2 s before (-2..0 s, the cohort_plots
             PU06 window), as % of that days 1-5 mean (NOT the results picture's per-reward 0.5-2.5 s vs -1..0 s %)
