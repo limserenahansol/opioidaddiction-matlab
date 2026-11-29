@@ -267,8 +267,7 @@ def assays_slide(prs, blank, N, foot):
                  ((" · Straub = automatic v9.1, first 5 min (tail > 25° from the body line; " + (
                      "a tail on the floor and rearing / grooming = no Straub today, Straub time ÷ all time - your rule, "
                      "straub_video/final_rule_by_day.csv"           # 2026-11-29 (later): the user's day-16 rule
-                     if ST is not None and "straub_rule" in ST.columns and
-                     ST.straub_rule.astype(str).str.contains("vertical body = no Straub").any()
+                     if _vrule(ST)                                    # fix check 2: one helper for the rule
                      else "rearing / grooming not counted; " + (
                          "a tail on the floor = no Straub today - your rule, straub_video/final_rule_by_day.csv"
                          if ST is not None and "straub_rule" in ST.columns and
@@ -367,8 +366,11 @@ def assays_slide(prs, blank, N, foot):
                 else:
                     chk_ = (f"auto {ver} · not counted: vertical {vt:.0f} %" + (f", floor {fl:.0f} %" if fl == fl else "")
                             if sp == sp else "-")
-            row += [cell(f"{sp:.1f} %" if sp == sp else "missing", sp == sp, src_.startswith("hand")),
-                    cell(chk_, sp == sp, src_.startswith("hand"))]
+            na_ = "not applied" in str(q.get("straub_note", "") or "")   # fix check 2: a day rule not applied
+            if na_:
+                chk_ += " · day rule NOT applied: " + str(q.get("straub_note", ""))
+            row += [cell(f"{sp:.1f} %" if sp == sp else "missing", sp == sp, src_.startswith("hand") or na_),
+                    cell(chk_, sp == sp, src_.startswith("hand") or na_)]
         hot_ok = str(r.get("hot_file", "")) not in ("", "nan")
         for hc in hot_cols:
             v = num(r.get(hc))

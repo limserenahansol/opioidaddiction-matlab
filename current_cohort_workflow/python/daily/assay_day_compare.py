@@ -75,15 +75,18 @@ def unreliable_tst_days() -> set:
 
 
 def _rule_rows() -> dict:
-    """last row per day of straub_video/final_rule_by_day.csv - the row straub_day.final_rules() uses (fix check)"""
+    """last APPROVED row per day of straub_video/final_rule_by_day.csv - the row straub_day.final_rules() uses"""
+    import csv as csv_
     f = P / "straub_video" / "final_rule_by_day.csv"
     out = {}
     if f.exists():
-        for q in pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("").to_dict("records"):
-            try:
-                out[int(str(q.get("day", "")).strip())] = q
-            except ValueError:
-                continue
+        with open(f, newline="", encoding="utf-8-sig") as fh:
+            for q in csv_.DictReader(fh):
+                try:
+                    if str(q.get("approved", "") or "").strip():
+                        out[int(str(q.get("day", "")).strip())] = q
+                except ValueError:
+                    continue
     return out
 
 

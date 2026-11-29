@@ -215,6 +215,8 @@ def final_rules() -> dict:
         with open(FINAL_RULES, newline="", encoding="utf-8-sig") as fh:
             for r in csv.DictReader(fh):
                 try:
+                    if not str(r.get("approved", "") or "").strip():   # fix check 2: unapproved rows are not used
+                        continue                                        # (as name_fixes.csv)
                     out[int(r["day"])] = (str(r.get("tail_on_floor", "")).strip(), str(r.get("approved", "")).strip(),
                                           str(r.get("vertical_body", "") or "").strip())   # 2026-11-29 (later)
                 except (ValueError, KeyError):
@@ -256,6 +258,12 @@ def table(day: int, mice, log: list):
                                "by name (a hand score: the last by name; Step 02: the newest file) - please say which "
                                "one to use", "; ".join(names), True, log)
     rule0 = final_rules().get(day)                   # fix check 2026-11-29: say when a rule row is ignored
+    if FINAL_RULES.exists():
+        with open(FINAL_RULES, newline="", encoding="utf-8-sig") as fh:
+            for rq in csv.DictReader(fh):
+                if str(rq.get("day", "")).strip() == str(day) and not str(rq.get("approved", "") or "").strip():
+                    log.append(f"  !! day {day}: a row of straub_video/final_rule_by_day.csv has no 'approved' "
+                               "entry - not used")
     if rule0 and len(rule0) > 2 and rule0[2].lower() == "no straub" and rule0[0].lower() != "no straub":
         log.append(f"  !! day {day}: vertical_body = 'no Straub' is used only together with tail_on_floor = 'no Straub' "
                    "- ignored (straub_video/final_rule_by_day.csv)")
@@ -330,11 +338,20 @@ def table(day: int, mice, log: list):
                 r["straub_final_source"] = f"automatic {r.get('auto_version') or ''}".strip()
             rule = final_rules().get(day)                  # 2026-11-29: per-day rule (user, day 16)
             if rule and rule[0].lower() == "no straub":
-                r["straub_rule"] = f"tail on the floor = no Straub ({rule[1]})"
-                if au and str(r.get("straub_final_source", "")).startswith("automatic") and                         au.get("straub_pct_all_frames") is not None:       # 2026-11-29: also after an empty hand score
+                flab = f"tail on the floor = no Straub ({rule[1]})"     # fix check 2: label only when applied
+                if str(r.get("straub_final_source", "")).startswith("hand"):
+                    r["straub_rule"] = flab                # a hand score counts a tail on the floor as no key already
+                if au and str(r.get("straub_final_source", "")).startswith("automatic") and \
+                        au.get("straub_pct_all_frames") is not None:       # 2026-11-29: also after an empty hand score
+                    r["straub_rule"] = flab
                     r["straub_final_pct"] = au.get("straub_pct_all_frames")
                     r["straub_final_source"] = (f"automatic {r.get('auto_version') or ''}, tail on the floor = no "
                                                 "Straub (straub_video/final_rule_by_day.csv)")
+                elif au and str(r.get("straub_final_source", "")).startswith("automatic"):
+                    log.append(f"  !! {cage} {mouse}: the floor rule of day {day} was NOT applied (the automatic summary "
+                               "has no straub_pct_all_frames) - the default value is kept")
+                    r["straub_note"] = "; ".join(x for x in (str(r.get("straub_note", "") or ""),
+                                                             "floor rule not applied (no all-frames value)") if x)
                 if len(rule) > 2 and rule[2].lower() == "no straub":     # 2026-11-29 (later): rearing / grooming too
                     vlab = f"tail on the floor + vertical body = no Straub ({rule[1]})"   # fix check: label only if applied
                     if str(r.get("straub_final_source", "")).startswith("hand") and r.get("straub_pct") is not None:
@@ -342,18 +359,32 @@ def table(day: int, mice, log: list):
                         r["straub_final_pct"] = r["straub_pct"]
                         r["straub_final_source"] = ("hand score, all frames (vertical body = no Straub, "
                                                     "straub_video/final_rule_by_day.csv)")
+                        AD.flag_open_issue(day, cage, mouse, f"{cage} {mouse} day {day}: hand Straub score on a "
+                                           "rearing / grooming = no Straub day",     # fix check 2: ask the user
+                                           "the day rule counts rearing / grooming frames as no Straub; the hand "
+                                           "score counts your key presses over all frames (also during rearing / "
+                                           "grooming) - should key presses during rearing / grooming count?",
+                                           str(r.get("straub_file", "")), True, log)
                     elif str(r.get("straub_final_source", "")).startswith("automatic") and \
                             r.get("auto_straub_pct_all_time") is not None:
                         r["straub_rule"] = vlab
                         r["straub_final_pct"] = r["auto_straub_pct_all_time"]
+                        nt_ = [x for x in str(r.get("straub_note", "") or "").split("; ")   # the floor note is moot now
+                               if x and not x.startswith("floor rule not applied")]
+                        if nt_:
+                            r["straub_note"] = "; ".join(nt_)
+                        else:
+                            r.pop("straub_note", None)
                         r["straub_final_source"] = (f"automatic {r.get('auto_version') or ''}, tail on the floor and "
                                                     "vertical body = no Straub: Straub frames / all frames "
                                                     "(straub_video/final_rule_by_day.csv)")
                     elif au:                                  # fix check: never label a value it did not make
                         log.append(f"  !! {cage} {mouse}: the vertical-body rule of day {day} was NOT applied (no v9.1 "
-                                   "frames file with a 'state' column) - the floor-rule value is kept")
-                        r["straub_note"] = (str(r.get("straub_note", "") or "") + " vertical-body rule not applied "
-                                            "(no frames file)").strip()
+                                   "frames file with a 'state' column) - the " + ("floor-rule" if au.get(
+                                   "straub_pct_all_frames") is not None else "default") + " value is kept")
+                        r["straub_note"] = "; ".join(x for x in (str(r.get("straub_note", "") or ""),
+                                                                 "vertical-body rule not applied (no v9.1 frames "
+                                                                 "with a 'state' column)") if x)
             else:
                 r["straub_rule"] = "v9.1 default: tail on the floor not counted" if au and not r.get("straub_file") else ("hand score (a tail on the floor is 'no key' = no Straub)" if r.get("straub_file") else "")
             r["tail_immersion_s"] = tail.get((cage, mouse), "")

@@ -38,6 +38,9 @@ C  ANALYSIS
  C3 rewards    Saleae rewards in pr_checks = python rewards
  C4 TI         assays file = TI table = Step 02 Immersion_Latency_s
  C5 straub     straub_dayN.csv auto % = recomputed from the per-frame CSV; one per mouse
+ C5b straub final  (2026-11-29) the FINAL Straub % = the value the day rule (straub_video/final_rule_by_day.csv)
+               gives from the v9.1 frames; a hand score = its % (all frames on a vertical-body-rule day); WARN
+               when it cannot be checked
  C6 step02     Step 02 rows = video frames (camera pulses without video); isPassive = the log's paradigm; a day in
                tools/step02_window_days.csv (day 13 = 20 min, user 2026-11-26): rows = camera pulses of the first N s
                and the window marker names the whole table (= all video frames)
@@ -75,7 +78,7 @@ HOME = Path.home()
 MICE = [(c, m) for c in ("9669m", "9670f") for m in ("black", "green1", "green2", "white")]
 ORDER = ["A1 present", "A2 names", "A3 log", "A4 video", "A5 saleae", "A6 copy", "A7 unique", "A8 assays",
          "B1 sync", "B2 alignment", "B3 pupil", "B4 verdict", "B5 table",
-         "C1 PR", "C2 passive", "C3 rewards", "C4 TI", "C5 straub", "C6 step02"]
+         "C1 PR", "C2 passive", "C3 rewards", "C4 TI", "C5 straub", "C5b straub final", "C6 step02"]
 RANK = {"FAIL": 3, "WARN": 2, "PASS": 1, "INFO": 0}
 # the pupil check's rule (pupil_check_examples.py); checked against its source at start
 JUMP_POS, JUMP_SIZE, WIN, ODD_HI, ODD_LO = 0.5, 0.30, 61, 1.5, 0.5
@@ -815,25 +818,42 @@ def evaluate_day(day: int, X: Ctx) -> list:
             add("C5 straub", cage, mouse, "PASS" if ok else "FAIL",
                 f"auto Straub {mine} % from {fr[0].name} vs table {tab}")
             # C5b (2026-11-29 fix check): the FINAL value follows the day rule (straub_video/final_rule_by_day.csv)
-            if len(sr_) and not str(sr_.iloc[-1].get("straub_final_source", "") or "").startswith("hand") and \
-                    "state" in pd.read_csv(fr[0], nrows=0).columns:
-                stt = pd.to_numeric(pd.read_csv(fr[0], usecols=["state"]).state, errors="coerce")
+            if len(sr_):
+                import csv as csv_
                 rr = {}
                 rf_ = P / "straub_video" / "final_rule_by_day.csv"
                 if rf_.exists():
-                    for q_ in pd.read_csv(rf_, dtype=str, encoding="utf-8-sig").fillna("").to_dict("records"):
-                        if str(q_.get("day", "")).strip() == str(day):
-                            rr = q_
-                fl_r = str(rr.get("tail_on_floor", "")).strip().lower() == "no straub"
-                vt_r = fl_r and str(rr.get("vertical_body", "")).strip().lower() == "no straub"
-                S1, N0, FL = float((stt == 1).sum()), float((stt == 0).sum()), float((stt == -2).sum())
-                den = len(stt) if vt_r else (S1 + N0 + FL) if fl_r else (S1 + N0)
-                exp = round(100 * S1 / den, 1) if den else None
-                fin = num(sr_.iloc[-1].get("straub_final_pct"))
-                ok2 = exp is not None and fin is not None and abs(exp - fin) <= 0.15
-                add("C5b straub final", cage, mouse, "PASS" if ok2 else "FAIL",
-                    f"final {fin} % vs " + ("Straub / all frames" if vt_r else "Straub / (Straub + no + floor)" if fl_r
-                                           else "Straub / (Straub + no)") + f" = {exp} % from {fr[0].name}")
+                    with open(rf_, newline="", encoding="utf-8-sig") as fh_:
+                        for q_ in csv_.DictReader(fh_):    # as straub_day.final_rules(): int day, approved, last wins
+                            try:
+                                if int(str(q_.get("day", "")).strip()) == int(day) and \
+                                        str(q_.get("approved", "") or "").strip():
+                                    rr = q_
+                            except ValueError:
+                                continue
+                fl_r = str(rr.get("tail_on_floor", "") or "").strip().lower() == "no straub"
+                vt_r = fl_r and str(rr.get("vertical_body", "") or "").strip().lower() == "no straub"
+                q0 = sr_.iloc[-1]
+                fin = num(q0.get("straub_final_pct"))
+                src0 = str(q0.get("straub_final_source", "") or "")
+                if src0.startswith("hand"):
+                    allf = vt_r or "all frames" in src0
+                    want = num(q0.get("straub_pct")) if allf else num(q0.get("straub_pct_counting"))
+                    ok2 = want is not None and fin is not None and abs(want - fin) <= 0.01
+                    add("C5b straub final", cage, mouse, "PASS" if ok2 else "FAIL",
+                        f"final {fin} % = hand score {want} % (" + ("all frames" if allf else "counting frames") + ")")
+                elif "state" in pd.read_csv(fr[0], nrows=0).columns:
+                    stt = pd.to_numeric(pd.read_csv(fr[0], usecols=["state"]).state, errors="coerce")
+                    S1, N0, FL = float((stt == 1).sum()), float((stt == 0).sum()), float((stt == -2).sum())
+                    den = len(stt) if vt_r else (S1 + N0 + FL) if fl_r else (S1 + N0)
+                    exp = round(100 * S1 / den, 1) if den else None
+                    ok2 = exp is not None and fin is not None and abs(exp - fin) <= 0.15
+                    add("C5b straub final", cage, mouse, "PASS" if ok2 else "FAIL",
+                        f"final {fin} % vs " + ("Straub / all frames" if vt_r else "Straub / (Straub + no + floor)" if fl_r
+                                               else "Straub / (Straub + no)") + f" = {exp} % from {fr[0].name}")
+                else:
+                    add("C5b straub final", cage, mouse, "WARN" if fl_r else "INFO",
+                        f"cannot check the final value: {fr[0].name} has no 'state' column")
     return rows
 
 
@@ -848,7 +868,7 @@ def summary_lines(day, R, X):
     for s in ("FAIL", "WARN"):
         for r in R[R.status == s].itertuples():
             who_ = "day" if r.cage == "-" else f"{r.cage} {r.mouse}"
-            out.append(f"  {s} {r.check:13s} {who_:13s} {r.detail}")
+            out.append(f"  {s} {r.check:16s} {who_:13s} {r.detail}")
     return out
 
 
