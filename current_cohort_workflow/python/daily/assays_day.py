@@ -26,6 +26,14 @@ For day N (TST + HOT on days 5, 10, 13, 16, 18; the tail-immersion latencies go 
     (the original step01_manual_assays/manual_scoring_video_multibehavior_batch2.m plays at 2x; same keys and files)
     Its ManualScoringResults_*.mat (written to that folder's output/) are copied to assays/day<N>/<cage>/<mouse>/
     (the name keeps 'HOT', which Step 02 reads as 'ManualScoringResults*hot*.mat').
+ 3b. TST BY HAND (added 2026-11-29; user: day-16 TST "they moved a lot" - the automatic scorer called clear struggling
+    'non-moving' in the day-16 camera view): with --tst-hand the FIRST 180 s of every TST video of the day goes as a
+    scoring copy to <project>/tst_video/day<N>_first180s/ for the same manual scorer at real time:
+      manual_scoring_video_multibehavior_speed('<project>/tst_video/day<N>_first180s', 1)
+    (no key = Non-moving, code 0 - the table counts code 0 as non-moving, as for the previous cohort's hand TST).
+    Its output/ManualScoringResults_*.mat are copied (on every run, with or without --tst-hand) to
+    assays/day<N>/<cage>/<mouse>/ (the name keeps 'TST'); a hand TST score wins over the _AUTO one in the table, and
+    Step 02 reads the newest ManualScoringResults*tst*.mat of the folder (= the hand score, made later).
  4. TABLE: analysis/days/day<N>/assays_day<N>.csv, one row per mouse of the cohort: TST % non-moving (first 3 min), run
     used, % frames that were not the mouse, HOT scored or not with % per behaviour, tail-immersion latency
     (assays/tail_immersion_all.csv).
@@ -64,6 +72,7 @@ def default_src() -> list:
         got = []
     return [Path(p) for p in got] or [Path.home() / "Videos" / "Logitech" / "LogiCapture"]
 HOT_S = 30.0
+TST_HAND_S = 180.0      # 2026-11-29: hand-scoring copies of the TST videos (first 180 s, as the automatic score)
 
 
 def idle():
@@ -266,6 +275,43 @@ def hot_step(day: int, apply: bool, log: list):
                    f"cd('{mdir.as_posix()}'); manual_scoring_video_multibehavior_speed('{sdir.as_posix()}', 1)")
 
 
+def tst_hand_step(day: int, apply: bool, log: list, make_copies: bool):
+    """2026-11-29: first-180-s TST copies for the manual scorer (only with --tst-hand) + filing of its hand scores"""
+    vids = day_videos("tst", day)
+    sdir = P / "tst_video" / f"day{day}_first180s"
+    ff = ffmpeg()
+    for v in vids if make_copies else []:
+        dst = sdir / f"{v.stem}_first180s.mp4"
+        if dst.exists():
+            continue
+        if ff is None:
+            log.append("  !! ffmpeg (tools/.venv imageio-ffmpeg) not found - no TST hand-scoring copies")
+            break
+        fps = video_fps(v)
+        nfr = int(round(TST_HAND_S * fps))
+        log.append(f"  {'make' if apply else 'would make'} {dst.relative_to(P).as_posix()} (first {TST_HAND_S:g} s = "
+                   f"{nfr} frames at {fps:g} fps)")
+        if apply:
+            sdir.mkdir(parents=True, exist_ok=True)
+            subprocess.run([str(ff), "-hide_banner", "-loglevel", "error", "-y", "-i", str(v), "-frames:v", str(nfr),
+                            "-vf", f"setpts=N/{fps:g}/TB", "-r", f"{fps:g}", "-an", "-c:v", "libx264", "-crf", "16",
+                            "-preset", "veryfast", "-pix_fmt", "yuv420p", str(dst)],
+                           creationflags=0x40 if sys.platform == "win32" else 0)
+    mice = known_mice(P)
+    outs = sorted((sdir / "output").glob("ManualScoringResults_*.mat")) if (sdir / "output").exists() else []
+    for m in outs:
+        assay, cage, mouse, d = parse(m.stem, mice)
+        if cage is None or mouse is None or d != day or "tst" not in m.name.lower():
+            log.append(f"  !! {m.name}: TST mouse/day not understood - not copied")
+            continue
+        copy_if_changed(m, P / "assays" / f"day{day}" / cage / mouse / m.name, apply, log, "TST hand score, first 180 s")
+    if sdir.exists():
+        n_v = len(list(sdir.glob("*_first180s.mp4")))
+        mdir = T / "opioidaddiction-matlab" / "current_cohort_workflow" / "matlab"
+        log.append(f"  TST by hand: {n_v} copy(ies), {len(outs)} scored. To score at real time (no key = Non-moving): in "
+                   f"MATLAB cd('{mdir.as_posix()}'); manual_scoring_video_multibehavior_speed('{sdir.as_posix()}', 1)")
+
+
 def table(day: int):
     import numpy as np
     import scipy.io as sio
@@ -328,6 +374,7 @@ def main(argv=None) -> int:
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--no-tst", action="store_true")
     ap.add_argument("--no-examples", action="store_true")
+    ap.add_argument("--tst-hand", action="store_true", help="make first-180-s TST copies for hand scoring (2026-11-29)")
     a = ap.parse_args(argv)
     idle()
     mice = known_mice(P)
@@ -338,6 +385,7 @@ def main(argv=None) -> int:
     if not a.no_tst:
         tst_step(a.day, a.apply, log, not a.no_examples)
     hot_step(a.day, a.apply, log)
+    tst_hand_step(a.day, a.apply, log, a.tst_hand)
     for line in log:
         print(line)
     if a.apply:

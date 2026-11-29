@@ -94,8 +94,16 @@ def panel(ax, D, meas, days, first):
     ax.spines[["top", "right"]].set_visible(False)
     if first:
         ax.legend(fontsize=8, frameon=False, loc="lower right")
-    if meas.startswith("Straub") and set(dd) != set(days):
-        ax.set_xlabel("Straub was recorded from day 9 (no day-5 baseline)", fontsize=8.5, color="#52606d")
+    if meas.startswith("Straub"):
+        notes = ["Straub was recorded from day 9 (no day-5 baseline)"] if set(dd) != set(days) else []
+        rf = P / "straub_video" / "final_rule_by_day.csv"          # 2026-11-29: per-day rule (user, day 16)
+        if rf.exists():
+            R = pd.read_csv(rf, dtype=str).fillna("")
+            rd = [int(x) for x, t in zip(R.day, R.tail_on_floor) if t.strip().lower() == "no straub" and int(x) in dd]
+            if rd:
+                notes.append("day " + ", ".join(map(str, rd)) + ": tail on the floor = no Straub (your rule 11-29)")
+        if notes:
+            ax.set_xlabel(chr(10).join(notes), fontsize=8.5, color="#52606d")
 
 
 def main(argv=None) -> int:

@@ -46,8 +46,9 @@ PANELS = [("pr", "PR (last requirement)", "PR = rewards + 1", "Passive replays o
           ("pupil_reward_pct", "Pupil at reward", "pupil change after reward (%)",
            "vs the -1..0 s baseline · whole-eye mice left out", None),
           ("ti_s", "Tail immersion", "latency (s)", "the latencies you send", None),
-          ("straub_pct", "Straub tail", "Straub (% of counted time)",
-           "first 5 min · automatic v9.1, or your hand score where you scored", (0, 105)),
+          ("straub_pct", "Straub tail", "Straub (%)",
+           "first 5 min · v9.1 or your hand score · day 9 = % of counted time · day 16: tail on the floor = no Straub "
+           "(your rule 11-29)", (0, 105)),
           ("tst_nonmoving_pct", "Tail suspension (TST)", "non-moving (%)", "automatic, first 180 s", (0, 105)),
           ("hot_nonmoving_pct", "Hot plate", "non-moving (%)", "your hand score, first 30 s", (0, 105))]
 

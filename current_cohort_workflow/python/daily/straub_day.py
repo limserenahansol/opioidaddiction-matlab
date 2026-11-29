@@ -35,6 +35,11 @@ For day N, like the HOT step of assays_day.py (that file is not changed):
     FINAL (straub_final_pct): the hand score when there is one, over the COUNTING frames (the automatic run's
     vertical-body frames left out; user 2026-11-23 for 9669m black day 9: "20% are non counting so please re caculrate
     only the % straub among 80% counting frames"), else the automatic v9.1 value.
+    2026-11-29: PER-DAY RULE FILE straub_video/final_rule_by_day.csv (day, tail_on_floor, approved, note). A day listed
+    with tail_on_floor = 'no Straub' takes auto_straub_pct_all_frames as its automatic final value (tail on / near the
+    floor = no Straub, vertical-body frames still left out). Day 16 is listed (user 2026-11-29: "we consider no straub =
+    꼬리가 바닥에 있는 시간 ... for this day 16 Straub"). Days not listed keep the v9.1 default (tail on the floor not
+    counted). A hand score already counts a tail on the floor as 'no key' = no Straub, so it is used as before.
  5. TABLE: analysis/days/day<N>/straub_day<N>.csv: seconds scored, straub_pct (key 'a'), straub_free_pct (no key),
     other keys % (should be 0; '!!' if not), auto_straub_pct, auto_measured_pct, tail-immersion latency of the day.
 Dry run unless --apply. Windows idle priority.
@@ -183,6 +188,22 @@ def auto_step(day: int, sdir: Path, apply: bool, log: list):
                    f"frames) -> {js.relative_to(P).as_posix()}")
 
 
+FINAL_RULES = P / "straub_video" / "final_rule_by_day.csv"      # 2026-11-29 (user, day 16)
+
+
+def final_rules() -> dict:
+    """{day: (tail_on_floor, approved)} from straub_video/final_rule_by_day.csv (missing file = no rules)"""
+    out = {}
+    if FINAL_RULES.exists():
+        with open(FINAL_RULES, newline="", encoding="utf-8-sig") as fh:
+            for r in csv.DictReader(fh):
+                try:
+                    out[int(r["day"])] = (str(r.get("tail_on_floor", "")).strip(), str(r.get("approved", "")).strip())
+                except (ValueError, KeyError):
+                    continue
+    return out
+
+
 def table(day: int, mice, log: list):
     import numpy as np
     import scipy.io as sio
@@ -264,6 +285,15 @@ def table(day: int, mice, log: list):
             elif au:
                 r["straub_final_pct"] = au.get("straub_pct")
                 r["straub_final_source"] = f"automatic {r.get('auto_version') or ''}".strip()
+            rule = final_rules().get(day)                  # 2026-11-29: per-day rule (user, day 16)
+            if rule and rule[0].lower() == "no straub":
+                r["straub_rule"] = f"tail on the floor = no Straub ({rule[1]})"
+                if au and not r.get("straub_file") and au.get("straub_pct_all_frames") is not None:
+                    r["straub_final_pct"] = au.get("straub_pct_all_frames")
+                    r["straub_final_source"] = (f"automatic {r.get('auto_version') or ''}, tail on the floor = no "
+                                                "Straub (straub_video/final_rule_by_day.csv)")
+            else:
+                r["straub_rule"] = "v9.1 default: tail on the floor not counted" if au and not r.get("straub_file")                     else ("hand score (a tail on the floor is 'no key' = no Straub)" if r.get("straub_file") else "")
             r["tail_immersion_s"] = tail.get((cage, mouse), "")
             rows.append(r)
     out = P / "analysis" / "days" / f"day{day}" / f"straub_day{day}.csv"
