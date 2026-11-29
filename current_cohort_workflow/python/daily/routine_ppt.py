@@ -258,11 +258,16 @@ def assays_slide(prs, blank, N, foot):
                  "TI = the latency you sent (s) · TST = automatic, first 3 min, with a per-frame mouse check · "
                  "HOT = your hand score, first 30 s" +
                  ("" if N in TST_HP_DAYS else " · TST and hot plate only on days 5, 10, 13, 16, 18") +
-                 ((" · Straub = automatic v9.1, first 5 min (tail > 25° from the body line; rearing / grooming not "
-                   "counted; " + ("a tail on the floor = no Straub today - your rule, straub_video/final_rule_by_day.csv"
-                                  if ST is not None and "straub_rule" in ST.columns and
-                                  ST.straub_rule.astype(str).str.contains("no Straub").any()
-                                  else "tail-on-floor frames not counted") + "), or your hand score where you scored")
+                 ((" · Straub = automatic v9.1, first 5 min (tail > 25° from the body line; " + (
+                     "a tail on the floor and rearing / grooming = no Straub today, Straub time ÷ all time - your rule, "
+                     "straub_video/final_rule_by_day.csv"           # 2026-11-29 (later): the user's day-16 rule
+                     if ST is not None and "straub_rule" in ST.columns and
+                     ST.straub_rule.astype(str).str.contains("vertical body = no Straub").any()
+                     else "rearing / grooming not counted; " + (
+                         "a tail on the floor = no Straub today - your rule, straub_video/final_rule_by_day.csv"
+                         if ST is not None and "straub_rule" in ST.columns and
+                         ST.straub_rule.astype(str).str.contains("no Straub").any()
+                         else "tail-on-floor frames not counted")) + "), or your hand score where you scored")
                   if ST is not None else ""))
     hot_cols = [c for c in A.columns if c.startswith("hot_pct_")]
     names = [c.replace("hot_pct_", "").replace("_", " ") for c in hot_cols]
@@ -345,7 +350,10 @@ def assays_slide(prs, blank, N, foot):
                 chk_ = "your hand score" + (f" over the counting {cf:.0f} % of frames" if cf == cf else "")
             else:
                 ver = str(q.get("auto_version", "") or "auto")
-                if "no Straub" in str(q.get("straub_rule", "") or ""):      # 2026-11-29: the user's day-16 rule
+                if "vertical body = no Straub" in str(q.get("straub_rule", "") or ""):   # 2026-11-29 (later)
+                    chk_ = (f"auto {ver} · tail on the floor + rearing / grooming = no Straub (your rule) · "
+                            f"Straub time ÷ all time" if sp == sp else "-")
+                elif "no Straub" in str(q.get("straub_rule", "") or ""):    # 2026-11-29: the user's day-16 rule
                     chk_ = (f"auto {ver} · tail on the floor = no Straub (your rule) · not counted: vertical {vt:.0f} %"
                             if sp == sp else "-")
                 else:

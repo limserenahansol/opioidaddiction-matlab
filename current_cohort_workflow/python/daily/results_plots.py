@@ -114,6 +114,22 @@ def floor_rule_days() -> set:
                 continue
     return out
 
+
+def vertical_rule_days() -> set:
+    """days of straub_video/final_rule_by_day.csv with vertical_body = 'no Straub' (2026-11-29 later, user, day 16)"""
+    f = P / "straub_video" / "final_rule_by_day.csv"
+    out = set()
+    if f.exists():
+        R = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("")
+        if "vertical_body" in R.columns:
+            for q in R.itertuples():
+                try:
+                    if q.vertical_body.strip().lower() == "no straub":
+                        out.add(int(q.day))
+                except (ValueError, AttributeError):
+                    continue
+    return out
+
 def last_day() -> int:
     filed = [int(p.name[3:]) for p in (P / "python").glob("day*") if p.name[3:].isdigit()]
     return max(filed) if filed else 1
@@ -200,11 +216,12 @@ def panel(ax, D, key, title, ylabel, note, yr, first):
     fe = filmed_elsewhere() if kind else {}                   # 2026-11-29: day-16 TST + Straub filmed on day 15
     extra = [f"day {d} = filmed on day {', '.join(map(str, sorted(fe[(kind, d)])))}" for d in dd if (kind, d) in fe]
     if key == "straub_pct":                                # 2026-11-29: the user's per-day floor rule
-        extra += [f"day {d}: tail on floor = no Straub" for d in dd if d in floor_rule_days()]
+        extra += [f"day {d}: tail on floor + rearing = no Straub" + chr(10) + "(Straub time / all time)"
+                  if d in vertical_rule_days() else f"day {d}: tail on floor = no Straub" for d in dd if d in floor_rule_days()]
     if key == "tst_nonmoving_pct":                         # 2026-11-29: automatic TST judged not reliable
         extra += [f"day {d} = automatic, NOT reliable (hand score pending)" for d in dd if d in unreliable_tst_days()]
     ax.set_xlabel((f"day · {note} · n {n.min()}-{n.max()} mice per day" if n.min() != n.max()
-                   else f"day · {note} · n {n.min()} mice per day") + ("" if not extra else chr(10) + " · ".join(extra)),
+                   else f"day · {note} · n {n.min()} mice per day") + ("" if not extra else chr(10) + chr(10).join(extra)),
                   fontsize=8.5, color="#52606d")
     leg = ax.get_legend()
     if leg is not None and not first:

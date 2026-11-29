@@ -40,6 +40,11 @@ For day N, like the HOT step of assays_day.py (that file is not changed):
     floor = no Straub, vertical-body frames still left out). Day 16 is listed (user 2026-11-29: "we consider no straub =
     꼬리가 바닥에 있는 시간 ... for this day 16 Straub"). Days not listed keep the v9.1 default (tail on the floor not
     counted). A hand score already counts a tail on the floor as 'no key' = no Straub, so it is used as before.
+    2026-11-29 (later): optional column vertical_body. 'no Straub' there (only together with tail_on_floor = 'no Straub')
+    = the vertical-body frames (rearing / grooming) and the frames without a decision count as no Straub too: final =
+    Straub frames / ALL frames of the 5 min (auto_straub_pct_all_time, written for every day; a hand score: its % of all
+    frames). Day 16 (user: "do straub again only d16 and put this all inno straub", then 'vertical frames also no
+    Straub'). The tail criterion (v9.1) is unchanged.
  5. TABLE: analysis/days/day<N>/straub_day<N>.csv: seconds scored, straub_pct (key 'a'), straub_free_pct (no key),
     other keys % (should be 0; '!!' if not), auto_straub_pct, auto_measured_pct, tail-immersion latency of the day.
 Dry run unless --apply. Windows idle priority.
@@ -201,13 +206,14 @@ FINAL_RULES = P / "straub_video" / "final_rule_by_day.csv"      # 2026-11-29 (us
 
 
 def final_rules() -> dict:
-    """{day: (tail_on_floor, approved)} from straub_video/final_rule_by_day.csv (missing file = no rules)"""
+    """{day: (tail_on_floor, approved, vertical_body)} from straub_video/final_rule_by_day.csv (missing file = no rules)"""
     out = {}
     if FINAL_RULES.exists():
         with open(FINAL_RULES, newline="", encoding="utf-8-sig") as fh:
             for r in csv.DictReader(fh):
                 try:
-                    out[int(r["day"])] = (str(r.get("tail_on_floor", "")).strip(), str(r.get("approved", "")).strip())
+                    out[int(r["day"])] = (str(r.get("tail_on_floor", "")).strip(), str(r.get("approved", "")).strip(),
+                                          str(r.get("vertical_body", "") or "").strip())   # 2026-11-29 (later)
                 except (ValueError, KeyError):
                     continue
     return out
@@ -260,6 +266,11 @@ def table(day: int, mice, log: list):
                 r["auto_floor_not_counted_pct"] = au.get("excluded_floor_pct")      # v9.1
                 r["auto_straub_pct_all_frames"] = au.get("straub_pct_all_frames")   # v9.1, previous cohort's way
                 r["auto_version"] = au.get("version") or ("v8h" if "v8" in str(au.get("rule", "")) else "")
+                fcsv0 = autos_frames.get((cage, mouse))      # 2026-11-29 (later): Straub frames / ALL frames
+                if fcsv0 is not None:
+                    st0 = pd.read_csv(fcsv0, usecols=["state"]).state.to_numpy(dtype=float)
+                    if len(st0):
+                        r["auto_straub_pct_all_time"] = round(100 * float(np.sum(st0 == 1)) / len(st0), 1)
             adir = P / "assays" / f"day{day}" / cage / mouse
             f = sorted(adir.glob("ManualScoringResults*straub*.mat")) if adir.exists() else []
             r["straub_file"] = f[-1].name if f else ""
@@ -317,6 +328,18 @@ def table(day: int, mice, log: list):
                     r["straub_final_pct"] = au.get("straub_pct_all_frames")
                     r["straub_final_source"] = (f"automatic {r.get('auto_version') or ''}, tail on the floor = no "
                                                 "Straub (straub_video/final_rule_by_day.csv)")
+                if len(rule) > 2 and rule[2].lower() == "no straub":     # 2026-11-29 (later): rearing / grooming too
+                    r["straub_rule"] = f"tail on the floor + vertical body = no Straub ({rule[1]})"
+                    if str(r.get("straub_final_source", "")).startswith("hand") and r.get("straub_pct") is not None:
+                        r["straub_final_pct"] = r["straub_pct"]
+                        r["straub_final_source"] = ("hand score, all frames (vertical body = no Straub, "
+                                                    "straub_video/final_rule_by_day.csv)")
+                    elif str(r.get("straub_final_source", "")).startswith("automatic") and \
+                            r.get("auto_straub_pct_all_time") is not None:
+                        r["straub_final_pct"] = r["auto_straub_pct_all_time"]
+                        r["straub_final_source"] = (f"automatic {r.get('auto_version') or ''}, tail on the floor and "
+                                                    "vertical body = no Straub: Straub frames / all frames "
+                                                    "(straub_video/final_rule_by_day.csv)")
             else:
                 r["straub_rule"] = "v9.1 default: tail on the floor not counted" if au and not r.get("straub_file") else ("hand score (a tail on the floor is 'no key' = no Straub)" if r.get("straub_file") else "")
             r["tail_immersion_s"] = tail.get((cage, mouse), "")

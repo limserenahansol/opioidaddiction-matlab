@@ -87,6 +87,22 @@ def floor_rule_days() -> set:
                 continue
     return out
 
+
+def vertical_rule_days() -> set:
+    """days of straub_video/final_rule_by_day.csv with vertical_body = 'no Straub' (2026-11-29 later, user, day 16)"""
+    f = P / "straub_video" / "final_rule_by_day.csv"
+    out = set()
+    if f.exists():
+        R = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("")
+        if "vertical_body" in R.columns:
+            for q in R.itertuples():
+                try:
+                    if q.vertical_body.strip().lower() == "no straub":
+                        out.add(int(q.day))
+                except (ValueError, AttributeError):
+                    continue
+    return out
+
 def groups():
     G = pd.read_csv(P / "cohort_manifest.csv", dtype=str).fillna("")
     return {(r.cage_folder, r.mouse): r.group for r in G.itertuples()}
@@ -168,8 +184,13 @@ def panel(ax, D, meas, days, first):
         notes = ["Straub was recorded from day 9 (no day-5 baseline)"] if set(dd) != set(days) else []
         notes += moved
         rd = [d for d in dd if d in floor_rule_days()]          # 2026-11-29: per-day rule (user, day 16)
-        if rd:
-            notes.append("day " + ", ".join(map(str, rd)) + ": tail on the floor = no Straub (your rule 11-29)")
+        rv = [d for d in rd if d in vertical_rule_days()]       # 2026-11-29 (later): rearing / grooming too
+        if rv:
+            notes.append("day " + ", ".join(map(str, rv)) + ": tail on the floor + rearing / grooming = no Straub")
+            notes.append("(Straub time / all time, your rule 11-29)")
+        if [d for d in rd if d not in rv]:
+            notes.append("day " + ", ".join(map(str, [d for d in rd if d not in rv])) +
+                         ": tail on the floor = no Straub (your rule 11-29)")
         if notes:
             ax.set_xlabel(chr(10).join(notes), fontsize=8.5, color="#52606d")
 
