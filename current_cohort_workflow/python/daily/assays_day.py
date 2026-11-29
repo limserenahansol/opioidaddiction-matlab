@@ -169,8 +169,18 @@ def arrange(day: int, srcs, mice, apply: bool, log: list):
             if same_file(v, dst):
                 continue
             if dst.exists():
-                log.append(f"  !! {v.name}: a different file of that name is already in {dst.parent} - not copied")
-                continue
+                # 2026-11-29 (fix check): a NEW recording with the name of a copy that is already there (e.g. a day-16
+                # TST named like the day-15 recording the user filed as day 16) is copied next to it as _2, _3 ...,
+                # so the duplicate check sees both and the QC turns RED - it is never dropped silently
+                k, alt = 2, dst.with_name(f"{dst.stem}_2{dst.suffix}")
+                while alt.exists() and not same_file(v, alt):
+                    k += 1
+                    alt = dst.with_name(f"{dst.stem}_{k}{dst.suffix}")
+                if same_file(v, alt):
+                    continue
+                log.append(f"  !! {v.name}: a different file named {dst.name} is already in {dst.parent} - copied as "
+                           f"{alt.name}; which one to use is asked (qc_open_issues.csv)")
+                dst = alt
             log.append(f"  {'copy' if apply else 'would copy'} {v.name} -> {dst.relative_to(P).as_posix()}")
             if apply:
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -214,8 +224,9 @@ def duplicate_check(day: int, apply: bool, log: list):
         for (cage, mouse), vs in sorted(by.items()):
             if len(vs) > 1:
                 flag_open_issue(day, cage, mouse, f"{cage} {mouse} day {day}: {len(vs)} {kind.upper()} videos - which one?",
-                                f"{len(vs)} {kind.upper()} videos for one mouse-day; both are scored, the tables keep the first "
-                                f"by name until you say which to use", "; ".join(x.name for x in vs), apply, log)
+                                f"{len(vs)} {kind.upper()} videos for one mouse-day; " + ("both are scored automatically; "
+                                if kind == "tst" else "") + "the daily table keeps the first by name and Step 02 reads "
+                                "the newest file - please say which one to use", "; ".join(x.name for x in vs), apply, log)
 
 
 def day_videos(kind: str, day: int):
@@ -373,6 +384,10 @@ def table(day: int):
             r["tst_file"] = used.name if used else ""
             if len(hand or tst) > 1:              # 2026-11-29: never pick one silently (qc_open_issues.csv row)
                 r["tst_note"] = f"{len(hand or tst)} TST scores for this mouse-day - which to use is asked"
+                flag_open_issue(day, cage, mouse, f"{cage} {mouse} day {day}: {len(hand or tst)} TST scores - which one?",
+                                f"{len(hand or tst)} {'hand' if hand else 'automatic'} TST scores for one mouse-day; the "
+                                "daily table keeps the first by name and Step 02 reads the newest file - please say "
+                                "which one to use", "; ".join(f.name for f in (hand or tst)), True, [])
             r["tst_source"] = "" if used is None else ("hand" if used in hand else "automatic, first 180 s")
             if used is not None:
                 S = sio.loadmat(used, squeeze_me=True)

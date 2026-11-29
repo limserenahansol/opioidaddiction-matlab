@@ -46,6 +46,47 @@ def filmed_elsewhere() -> dict:
                 out.setdefault((kind, dd), set()).add(int(m.group(1)))
     return out
 
+
+def unreliable_tst_days() -> set:
+    """days whose AUTOMATIC TST Claude judged not reliable (analysis/tst/tst_checks.csv, latest row per mouse-day says
+    'needs a hand score' / 'not reliable') and that have no hand score yet (assays_dayN.csv tst_source); 2026-11-29"""
+    f = P / "analysis" / "tst" / "tst_checks.csv"
+    if not f.exists():
+        return set()
+    C = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("")
+    last = {}
+    for q in C.itertuples():
+        try:
+            last[(int(q.day), q.cage.strip(), q.mouse.strip())] = q.verdict.lower()
+        except ValueError:
+            continue
+    out = set()
+    for (d, c, m), v in last.items():
+        if "needs a hand score" in v or "not reliable" in v:
+            af = P / "analysis" / "days" / f"day{d}" / f"assays_day{d}.csv"
+            if af.exists():
+                A = pd.read_csv(af, dtype=str).fillna("")
+                g = A[(A.cage == c) & (A["mouse"] == m)]
+                if len(g) and g.tst_source.iloc[0] == "hand":
+                    continue
+            out.add(d)
+    return out
+
+
+def floor_rule_days() -> set:
+    """days listed in straub_video/final_rule_by_day.csv with tail_on_floor = 'no Straub' (2026-11-29)"""
+    f = P / "straub_video" / "final_rule_by_day.csv"
+    out = set()
+    if f.exists():
+        R = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("")
+        for q in R.itertuples():
+            try:
+                if q.tail_on_floor.strip().lower() == "no straub":
+                    out.add(int(q.day))
+            except (ValueError, AttributeError):
+                continue
+    return out
+
 def groups():
     G = pd.read_csv(P / "cohort_manifest.csv", dtype=str).fillna("")
     return {(r.cage_folder, r.mouse): r.group for r in G.itertuples()}
@@ -119,17 +160,16 @@ def panel(ax, D, meas, days, first):
     fe = filmed_elsewhere()                                   # 2026-11-29: day-16 TST + Straub filmed on day 15
     moved = [f"day {d} = videos filmed on day {', '.join(map(str, sorted(fe[(kind, d)])))} (your instruction)"
              for d in dd if (kind, d) in fe]
+    if kind == "TST":                                         # 2026-11-29: automatic TST judged not reliable
+        moved += [f"day {d} = automatic, NOT reliable (hand score pending)" for d in dd if d in unreliable_tst_days()]
     if moved and not meas.startswith("Straub"):
         ax.set_xlabel(chr(10).join(moved), fontsize=8.5, color="#52606d")
     if meas.startswith("Straub"):
         notes = ["Straub was recorded from day 9 (no day-5 baseline)"] if set(dd) != set(days) else []
         notes += moved
-        rf = P / "straub_video" / "final_rule_by_day.csv"          # 2026-11-29: per-day rule (user, day 16)
-        if rf.exists():
-            R = pd.read_csv(rf, dtype=str).fillna("")
-            rd = [int(x) for x, t in zip(R.day, R.tail_on_floor) if t.strip().lower() == "no straub" and int(x) in dd]
-            if rd:
-                notes.append("day " + ", ".join(map(str, rd)) + ": tail on the floor = no Straub (your rule 11-29)")
+        rd = [d for d in dd if d in floor_rule_days()]          # 2026-11-29: per-day rule (user, day 16)
+        if rd:
+            notes.append("day " + ", ".join(map(str, rd)) + ": tail on the floor = no Straub (your rule 11-29)")
         if notes:
             ax.set_xlabel(chr(10).join(notes), fontsize=8.5, color="#52606d")
 

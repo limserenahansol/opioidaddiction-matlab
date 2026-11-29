@@ -47,8 +47,7 @@ PANELS = [("pr", "PR (last requirement)", "PR = rewards + 1", "Passive replays o
            "vs the -1..0 s baseline · whole-eye mice left out", None),
           ("ti_s", "Tail immersion", "latency (s)", "the latencies you send", None),
           ("straub_pct", "Straub tail", "Straub (%)",
-           "first 5 min · v9.1 or your hand score · day 9 = % of counted time · day 16: tail on the floor = no Straub "
-           "(your rule 11-29)", (0, 105)),
+           "first 5 min · v9.1 or your hand score", (0, 105)),
           ("tst_nonmoving_pct", "Tail suspension (TST)", "non-moving (%)", "automatic, first 180 s", (0, 105)),
           ("hot_nonmoving_pct", "Hot plate", "non-moving (%)", "your hand score, first 30 s", (0, 105))]
 
@@ -72,6 +71,47 @@ def filmed_elsewhere() -> dict:
             kind = kind0 or str(getattr(q, "assay", "")).strip().upper()
             if m and int(m.group(1)) != dd:
                 out.setdefault((kind, dd), set()).add(int(m.group(1)))
+    return out
+
+
+def unreliable_tst_days() -> set:
+    """days whose AUTOMATIC TST Claude judged not reliable (analysis/tst/tst_checks.csv, latest row per mouse-day says
+    'needs a hand score' / 'not reliable') and that have no hand score yet (assays_dayN.csv tst_source); 2026-11-29"""
+    f = P / "analysis" / "tst" / "tst_checks.csv"
+    if not f.exists():
+        return set()
+    C = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("")
+    last = {}
+    for q in C.itertuples():
+        try:
+            last[(int(q.day), q.cage.strip(), q.mouse.strip())] = q.verdict.lower()
+        except ValueError:
+            continue
+    out = set()
+    for (d, c, m), v in last.items():
+        if "needs a hand score" in v or "not reliable" in v:
+            af = P / "analysis" / "days" / f"day{d}" / f"assays_day{d}.csv"
+            if af.exists():
+                A = pd.read_csv(af, dtype=str).fillna("")
+                g = A[(A.cage == c) & (A["mouse"] == m)]
+                if len(g) and g.tst_source.iloc[0] == "hand":
+                    continue
+            out.add(d)
+    return out
+
+
+def floor_rule_days() -> set:
+    """days listed in straub_video/final_rule_by_day.csv with tail_on_floor = 'no Straub' (2026-11-29)"""
+    f = P / "straub_video" / "final_rule_by_day.csv"
+    out = set()
+    if f.exists():
+        R = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("")
+        for q in R.itertuples():
+            try:
+                if q.tail_on_floor.strip().lower() == "no straub":
+                    out.add(int(q.day))
+            except (ValueError, AttributeError):
+                continue
     return out
 
 def last_day() -> int:
@@ -158,10 +198,14 @@ def panel(ax, D, key, title, ylabel, note, yr, first):
     n = g.groupby("day").size()
     kind = {"straub_pct": "Straub", "tst_nonmoving_pct": "TST", "hot_nonmoving_pct": "HOT"}.get(key)
     fe = filmed_elsewhere() if kind else {}                   # 2026-11-29: day-16 TST + Straub filmed on day 15
-    moved = "".join(f" · day {d} = filmed on day {', '.join(map(str, sorted(fe[(kind, d)])))}" for d in dd
-                    if (kind, d) in fe)
+    extra = [f"day {d} = filmed on day {', '.join(map(str, sorted(fe[(kind, d)])))}" for d in dd if (kind, d) in fe]
+    if key == "straub_pct":                                # 2026-11-29: the user's per-day floor rule
+        extra += [f"day {d}: tail on floor = no Straub" for d in dd if d in floor_rule_days()]
+    if key == "tst_nonmoving_pct":                         # 2026-11-29: automatic TST judged not reliable
+        extra += [f"day {d} = automatic, NOT reliable (hand score pending)" for d in dd if d in unreliable_tst_days()]
     ax.set_xlabel((f"day · {note} · n {n.min()}-{n.max()} mice per day" if n.min() != n.max()
-                   else f"day · {note} · n {n.min()} mice per day") + moved, fontsize=8.5, color="#52606d")
+                   else f"day · {note} · n {n.min()} mice per day") + ("" if not extra else chr(10) + " · ".join(extra)),
+                  fontsize=8.5, color="#52606d")
     leg = ax.get_legend()
     if leg is not None and not first:
         leg.remove()

@@ -258,8 +258,12 @@ def assays_slide(prs, blank, N, foot):
                  "TI = the latency you sent (s) · TST = automatic, first 3 min, with a per-frame mouse check · "
                  "HOT = your hand score, first 30 s" +
                  ("" if N in TST_HP_DAYS else " · TST and hot plate only on days 5, 10, 13, 16, 18") +
-                 (" · Straub = automatic v9.1, first 5 min (tail > 25° from the body line; rearing / grooming and "
-                  "tail-on-floor frames not counted), or your hand score where you scored" if ST is not None else ""))
+                 ((" · Straub = automatic v9.1, first 5 min (tail > 25° from the body line; rearing / grooming not "
+                   "counted; " + ("a tail on the floor = no Straub today - your rule, straub_video/final_rule_by_day.csv"
+                                  if ST is not None and "straub_rule" in ST.columns and
+                                  ST.straub_rule.astype(str).str.contains("no Straub").any()
+                                  else "tail-on-floor frames not counted") + "), or your hand score where you scored")
+                  if ST is not None else ""))
     hot_cols = [c for c in A.columns if c.startswith("hot_pct_")]
     names = [c.replace("hot_pct_", "").replace("_", " ") for c in hot_cols]
     st_head, st_w = (["Straub", "Straub source · check"], [1.1, 2.45]) if ST is not None else ([], [])
@@ -310,7 +314,7 @@ def assays_slide(prs, blank, N, foot):
                f"{'camera-view fix' if fix else 'untouched'}; not mouse {nm:g} %" if nm == nm else run)
         look = tst == tst and src != "hand" and nm == nm and nm >= 1.0
         tv = tchk.get((N, c, m))
-        bad = bool(tv) and any(w in tv[0].lower() for w in ("needs a hand score", "not reliable"))   # 2026-11-29
+        bad = bool(tv) and src != "hand" and any(w in tv[0].lower() for w in ("needs a hand score", "not reliable"))
         if tv and (look or bad):
             chk += f" · checked: {tv[0]}"
         elif look:
@@ -341,8 +345,12 @@ def assays_slide(prs, blank, N, foot):
                 chk_ = "your hand score" + (f" over the counting {cf:.0f} % of frames" if cf == cf else "")
             else:
                 ver = str(q.get("auto_version", "") or "auto")
-                chk_ = (f"auto {ver} · not counted: vertical {vt:.0f} %" + (f", floor {fl:.0f} %" if fl == fl else "")
-                        if sp == sp else "-")
+                if "no Straub" in str(q.get("straub_rule", "") or ""):      # 2026-11-29: the user's day-16 rule
+                    chk_ = (f"auto {ver} · tail on the floor = no Straub (your rule) · not counted: vertical {vt:.0f} %"
+                            if sp == sp else "-")
+                else:
+                    chk_ = (f"auto {ver} · not counted: vertical {vt:.0f} %" + (f", floor {fl:.0f} %" if fl == fl else "")
+                            if sp == sp else "-")
             row += [cell(f"{sp:.1f} %" if sp == sp else "missing", sp == sp, src_.startswith("hand")),
                     cell(chk_, sp == sp, src_.startswith("hand"))]
         hot_ok = str(r.get("hot_file", "")) not in ("", "nan")
@@ -351,6 +359,11 @@ def assays_slide(prs, blank, N, foot):
             row.append(cell(f"{v:.1f} %" if hot_ok and v == v else ("missing" if not hot_ok else "-"), hot_ok))
         rows.append(row)
     table(s, 0.5, 1.45, widths, header, rows, "Assays table", size=10, head_size=10)
+    st_moved = sorted({d for (c_, m_, k_), d in moved.items() if k_ == "Straub"})
+    if st_moved:                                        # 2026-11-29 (fix check): the day-15 Straub = the day-16 data
+        MS.add_text(s, 0.5, 5.75, 12.3, 0.4, "Straub videos filmed today were filed as day " +
+                    ", ".join(map(str, st_moved)) + " (your instruction; straub_video/name_fixes.csv) - their result is "
+                    "on that day's slides", size=11, color=TEXT, name="Moved Straub note")
     MS.add_text(s, 0.5, 6.2, 12.3, 0.75,
                 f"The original Step 02 reads them from assays\\day{N}\\<cage>\\<mouse>\\ (TI: *_immersion_day{N}.csv, "
                 f"cell B1" + (" · TST: ManualScoringResults_*TST*_AUTO.mat · HOT: ManualScoringResults_*HOT*_first30s.mat) · "

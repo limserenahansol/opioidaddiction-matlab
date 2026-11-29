@@ -597,8 +597,12 @@ STYLE = {"Active": dict(m="o", c=GCOL["Active"], fill=True, z=4),
          "Passive": dict(m="o", c=GCOL["Passive"], fill=True, z=3),
          "Passive yoked": dict(m="s", c=GCOL["Passive"], fill=False, z=3)}
 ROW_TITLE = {NAT: "NATURAL REWARD days  (Baseline 3-5 · Withdrawal 14-16)",
-             MOR: "MORPHINE days  (Yoked 6-10 · Equal Access 11-13 · Re-exposure 17-18)  ·  PR = drops earned + 1 (1 drop ≈ 3-4 µL, user 11-28; not re-measured for this cohort's 200-ms valve)"}
-PANEL_SETS = {NAT: [("Active · natural reward", "Active", "Active"), ("Passive · natural reward", "Passive", "Passive"),
+             MOR: "MORPHINE days  (Yoked 6-10 · Equal Access 11-13 · Re-exposure 17-18)  ·  PR = drops earned + 1"}
+# 2026-11-29 (fix check): the dose note differs per cohort - 3-4 uL per drop is the previous cohort's value (user 11-28);
+# this cohort's 200-ms valve was not re-measured
+DOSE_NOTE = {"previous": " (1 drop = 3-4 µL, user 11-28)",
+             "current": " (1 drop ≈ 3-4 µL as in the previous cohort, user 11-28; not re-measured for the 200-ms valve)"}
+PANEL_SETS = {NAT: [("Active · natural reward", "Active", "Active"), ("Passive · natural reward", "P group", "Passive"),
                     ("Both groups · natural reward", "Both", None)],
               MOR: [("Active · morphine", "Active", "Active"), ("Passive · morphine (own PR)", "P own", "Passive"),
                     ("Both groups · morphine (own PR)", "Both", None),
@@ -677,7 +681,8 @@ def cohort_figure(D: pd.DataFrame, R: pd.DataFrame, coh: str, out_png: Path, tit
                 ax.text(0.5, 0.5, "no sessions yet", transform=ax.transAxes, ha="center", va="center", color="#7b8794",
                         fontsize=9)
         top = axes[i, 0].get_position().y1
-        fig.text(0.006, top + (0.112 if i == 0 else 0.108), ROW_TITLE[rew], fontsize=11.5, fontweight="bold",
+        fig.text(0.006, top + (0.112 if i == 0 else 0.108), ROW_TITLE[rew] + (DOSE_NOTE.get(coh, "") if rew == MOR else ""),
+                 fontsize=11.5, fontweight="bold",
                  color="#1f3a5f", ha="left", va="bottom")
         fig.add_artist(Line2D([0.006, 0.975], [top + (0.108 if i == 0 else 0.104)] * 2, color="#c9d1da", lw=1.0))
     hd = [Line2D([], [], marker="o", ls="none", color=GCOL["Active"], ms=7, label="Active mouse · own PR"),
@@ -768,7 +773,7 @@ def dayset_figure(R: pd.DataFrame, out_png: Path, title: str):
             ax.set_title(f"{'CURRENT' if coh == 'current' else 'PREVIOUS'} cohort · {stitle}", loc="left",
                          fontsize=12, color="#1f3a5f", fontweight="bold", pad=82)
     fig.suptitle(title, fontsize=14, color="#1f3a5f", x=0.005, ha="left", fontweight="bold")
-    fig.text(0.005, 0.955, "A = Active, P = Passive, nat = natural reward days, mor = morphine days, P yoked = Passive on "
+    fig.text(0.005, 0.955, "A = Active group, P = Passive group, nat = natural reward days, mor = morphine days, P yoked = Passive on "
              "the Yoked days (x = drops delivered + 1) · cell = correlation (* p < 0.05, exploratory; n = mice for ρ, "
              "sessions for same day, in 'all') · grey label with '=' = no day set changes its days (assay / Straub days)\n"
              "columns = the lab's 8 day sets (tools\\day_sets.csv: all; without days 4,6,11,14 (+17); the previous "

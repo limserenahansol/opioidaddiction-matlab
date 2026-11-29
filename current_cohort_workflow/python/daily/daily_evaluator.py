@@ -351,6 +351,14 @@ class Ctx:
         F = pd.read_csv(nf, dtype=str, encoding="utf-8-sig").fillna("") if nf.exists() else pd.DataFrame()
         self.name_fix = {r.file.strip().lower(): (r.cage.strip(), r.mouse.strip(), int(r.day))
                          for r in F.itertuples() if r.approved.strip()} if len(F) else {}
+        tf = P / "tst_video" / "name_fixes.csv"            # 2026-11-29 (fix check): TST / HOT name fixes too
+        TF = pd.read_csv(tf, dtype=str, encoding="utf-8-sig").fillna("") if tf.exists() else pd.DataFrame()
+        for r in TF.itertuples() if len(TF) else []:
+            try:
+                if r.approved.strip():
+                    self.name_fix[r.file.strip().lower()] = (r.cage.strip(), r.mouse.strip(), int(r.day))
+            except (ValueError, AttributeError):
+                continue
 
     def expected_paradigms(self, day, cage, mouse):
         rows = [r for r in self.protocol.itertuples() if num(r.from_day) and num(r.to_day)

@@ -127,8 +127,17 @@ def arrange(day: int, srcs, mice, apply: bool, log: list):
             if AD.same_file(v, dst):
                 continue
             if dst.exists():
-                log.append(f"  !! {v.name}: a different file of that name is already in {dst.parent} - not copied")
-                continue
+                # 2026-11-29 (fix check): a NEW recording with the name of a copy that is already there is copied next
+                # to it as _2, _3 ..., so the duplicate check sees both and the QC turns RED (never dropped silently)
+                k, alt = 2, dst.with_name(f"{dst.stem}_2{dst.suffix}")
+                while alt.exists() and not AD.same_file(v, alt):
+                    k += 1
+                    alt = dst.with_name(f"{dst.stem}_{k}{dst.suffix}")
+                if AD.same_file(v, alt):
+                    continue
+                log.append(f"  !! {v.name}: a different file named {dst.name} is already in {dst.parent} - copied as "
+                           f"{alt.name}; which one to use is asked (qc_open_issues.csv)")
+                dst = alt
             log.append(f"  {'copy' if apply else 'would copy'} {v.name} -> {dst.relative_to(P).as_posix()}")
             if apply:
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -226,11 +235,17 @@ def table(day: int, mice, log: list):
             fr_csv = js.with_name(js.name.replace("_summary.json", "_frames.csv"))
             if fr_csv.exists():
                 autos_frames[(ac, am)] = fr_csv
+    for vd in sorted((P / "straub_video" / f"day{day}").glob("*/*")) if (P / "straub_video" / f"day{day}").exists() else []:
+        vv = [x.name for x in vd.iterdir() if x.is_file() and x.suffix.lower() in AD.VIDEO_EXT] if vd.is_dir() else []
+        key = (vd.parent.name, vd.name)
+        if len(vv) > len(seen.get(key, [])):           # 2026-11-29 (fix check): count the videos, not only the scores
+            seen[key] = sorted(vv)
     for (ac, am), names in sorted(seen.items()):
         if len(names) > 1:
             AD.flag_open_issue(day, ac, am, f"{ac} {am} day {day}: {len(names)} Straub videos - which one?",
-                               f"{len(names)} Straub videos for one mouse-day; all are scored, the table keeps the first "
-                               f"by name until you say which to use", "; ".join(names), True, log)
+                               f"{len(names)} Straub videos / scores for one mouse-day; the daily table keeps the first "
+                               "by name (a hand score: the last by name; Step 02: the newest file) - please say which "
+                               "one to use", "; ".join(names), True, log)
     rows = []
     for cage in sorted(mice):
         for mouse in sorted(mice[cage]):
@@ -298,12 +313,12 @@ def table(day: int, mice, log: list):
             rule = final_rules().get(day)                  # 2026-11-29: per-day rule (user, day 16)
             if rule and rule[0].lower() == "no straub":
                 r["straub_rule"] = f"tail on the floor = no Straub ({rule[1]})"
-                if au and not r.get("straub_file") and au.get("straub_pct_all_frames") is not None:
+                if au and str(r.get("straub_final_source", "")).startswith("automatic") and                         au.get("straub_pct_all_frames") is not None:       # 2026-11-29: also after an empty hand score
                     r["straub_final_pct"] = au.get("straub_pct_all_frames")
                     r["straub_final_source"] = (f"automatic {r.get('auto_version') or ''}, tail on the floor = no "
                                                 "Straub (straub_video/final_rule_by_day.csv)")
             else:
-                r["straub_rule"] = "v9.1 default: tail on the floor not counted" if au and not r.get("straub_file")                     else ("hand score (a tail on the floor is 'no key' = no Straub)" if r.get("straub_file") else "")
+                r["straub_rule"] = "v9.1 default: tail on the floor not counted" if au and not r.get("straub_file") else ("hand score (a tail on the floor is 'no key' = no Straub)" if r.get("straub_file") else "")
             r["tail_immersion_s"] = tail.get((cage, mouse), "")
             rows.append(r)
     out = P / "analysis" / "days" / f"day{day}" / f"straub_day{day}.csv"
