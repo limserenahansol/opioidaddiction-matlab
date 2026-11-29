@@ -26,6 +26,9 @@ For day N (TST + HOT on days 5, 10, 13, 16, 18; the tail-immersion latencies go 
     (the original step01_manual_assays/manual_scoring_video_multibehavior_batch2.m plays at 2x; same keys and files)
     Its ManualScoringResults_*.mat (written to that folder's output/) are copied to assays/day<N>/<cage>/<mouse>/
     (the name keeps 'HOT', which Step 02 reads as 'ManualScoringResults*hot*.mat').
+    2026-11-29 (user: "use only first 30s"): a hand score made on a WHOLE recording (longer than 30 s + 0.5 s, e.g.
+    9670f green1 / green2 day 16, 30.9 / 31.0 s) is filed as its first 30 s (the same frames as the first-30-s copy)
+    under <name>_first30s.mat; the original stays in output/.
  3b. TST BY HAND (added 2026-11-29; user: day-16 TST "they moved a lot" - the automatic scorer called clear struggling
     'non-moving' in the day-16 camera view): with --tst-hand the FIRST 180 s of every TST video of the day goes as a
     scoring copy to <project>/tst_video/day<N>_first180s/ for the same manual scorer at real time:
@@ -290,13 +293,61 @@ def tst_step(day: int, apply: bool, log: list, examples: bool):
         log.append(f"  example sheets: {(out_root / 'examples').relative_to(P).as_posix()}")
 
 
+def trim_hot(src: Path, dst: Path, apply: bool, log: list) -> bool:
+    """2026-11-29 (user: 'use only first 30s'): file a HOT hand score that is longer than HOT_S + 0.5 s as its first
+    HOT_S seconds under <name>_first30s.mat (score / timeAxis / jump cut, numFrames set, the original frame count and
+    a note added). Returns False when the score is not longer (the caller copies it as it is)."""
+    import numpy as np
+    import scipy.io as sio
+    try:
+        S = sio.loadmat(src, mat_dtype=True)     # MATLAB classes (double / logical), not the compact storage types
+        sc = np.asarray(S["score"]); fr = float(np.asarray(S.get("frameRate", 30.0)).ravel()[0])
+    except Exception as e:                                   # noqa: BLE001 - report and copy as it is
+        log.append(f"  !! {src.name}: could not read ({e}) - filed as it is")
+        return False
+    n_all, n = sc.size, int(round(HOT_S * fr))
+    if n_all <= n + int(round(0.5 * fr)):
+        return False
+    out = dst.with_name(dst.stem + ("" if dst.stem.endswith("_first30s") else "_first30s") + ".mat")
+    cut = sc.reshape(-1)[:n]
+    if out.exists():
+        try:
+            old = np.asarray(sio.loadmat(out)["score"]).reshape(-1)
+            if old.size == n and np.array_equal(old, cut):
+                return True
+        except Exception:                                    # noqa: BLE001 - rewrite it
+            pass
+    M = {k: v for k, v in S.items() if not k.startswith("__")}
+    M["score"] = cut.reshape(-1, 1)
+    if "timeAxis" in M:
+        M["timeAxis"] = np.asarray(M["timeAxis"]).reshape(1, -1)[:, :n]
+    if "jump" in M:
+        M["jump"] = np.asarray(M["jump"]).reshape(-1, 1)[:n].astype(bool)
+    M["numFrames"] = np.array([[float(n)]])
+    M["trimmedFromFrames"] = np.array([[float(n_all)]])
+    M["trimNote"] = (f"first {HOT_S:g} s ({n} of {n_all} frames) of {src.name}; the user scored the whole recording "
+                     "(user 2026-11-29: use only first 30s)")
+    log.append(f"  {'write' if apply else 'would write'} {out.relative_to(P).as_posix()} (HOT hand score: first {HOT_S:g} s "
+               f"= {n} of {n_all} frames; the whole recording was scored - user 2026-11-29: use only first 30s)")
+    if apply:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        sio.savemat(out, M, do_compression=False)
+    return True
+
+
 def hot_step(day: int, apply: bool, log: list):
     vids = day_videos("hot", day)
     sdir = P / "hp_video" / f"day{day}_first30s"
     ff = ffmpeg()
+    mice0 = known_mice(P)                         # 2026-11-29: mice already scored by hand (e.g. on the whole recording)
+    od_ = sdir / "output"
+    scored = {parse(m.stem, mice0)[1:3] for m in od_.glob("ManualScoringResults_*.mat")} if od_.exists() else set()
     for v in vids:
         dst = sdir / f"{v.stem}_first30s.mp4"
         if dst.exists():
+            continue
+        if parse(v.stem, mice0)[1:3] in scored:
+            log.append(f"  {v.name}: already scored by hand (output/) - no first-30-s copy made (avoids a 2nd score)")
             continue
         if ff is None:
             log.append("  !! ffmpeg (tools/.venv imageio-ffmpeg) not found - no HOT scoring copies")
@@ -317,7 +368,10 @@ def hot_step(day: int, apply: bool, log: list):
         if cage is None or mouse is None or d != day:
             log.append(f"  !! {m.name}: mouse/day not understood - not copied")
             continue
-        copy_if_changed(m, P / "assays" / f"day{day}" / cage / mouse / m.name, apply, log, "HOT hand score, first 30 s")
+        dst = P / "assays" / f"day{day}" / cage / mouse / m.name
+        if trim_hot(m, dst, apply, log):              # 2026-11-29: longer than 30 s -> first 30 s (user)
+            continue
+        copy_if_changed(m, dst, apply, log, "HOT hand score, first 30 s")
     if vids:
         n_done = len(list((sdir / "output").glob("ManualScoringResults_*.mat"))) if (sdir / "output").exists() else 0
         mdir = T / "opioidaddiction-matlab" / "current_cohort_workflow" / "matlab"
