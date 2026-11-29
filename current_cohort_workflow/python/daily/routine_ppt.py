@@ -60,8 +60,9 @@ STATUS = {  # fill, text colour, label
     "approved": ("ECE8F8", "4B3A8C", "approved option"),
     "noted": ("FFF6DB", "7A5A00", "known, no change"),
     "done": ("E6F4EA", "1E6B34", "done"),
+    "waiting": ("FDE2E1", "B42318", "waiting for your answer"),     # 2026-11-29 (independent check)
 }
-ORDER = ["open", "fixed", "approved", "noted", "done"]
+ORDER = ["open", "waiting", "fixed", "approved", "noted", "done"]
 # qc_issues category -> (problem, what was done, status). None as problem = use the issue's own title.
 CAT = {
     "off_eye": ("Whole eye: when the eye closes, the mask lands on the spout / whiskers / fur",
@@ -97,6 +98,8 @@ CAT = {
     "licks_extra": ("Python logged extra licks while the 500-ms valve was open (not counted)",
                     "Tables use the Saleae lick line; 200-ms valve since day 3", "noted"),
     "filename": ("File name without the mouse", "Filed by start time (the only free mouse)", "noted"),
+    "filename_typo": ("File name with a typo", "Filed by session_aliases.csv (its 'why' column says who decided)",
+                      "noted"),                                    # 2026-11-29 (day 15 '9670grren1/2')
     "pupil_noisy": ("Pupil noisy: ≥ 10 % of frames out (spout / whiskers / reflections), wrong spikes, or the "
                     "circle not on the pupil (e.g. a half-closed eye)",
                     "Checked by eye on the pupil-check pictures; used in the tables, marked noisy", "noted"),
@@ -104,7 +107,7 @@ CAT = {
                       "Runs next: eye boxes, the pupil package and the whole eye, then the pupil check", "noted"),
 }
 SHOW_SHORT = {"frames", "frames_open", "length", "off_eye", "off_eye_kept", "licks_extra", "lick_start", "lick_valve_close",
-              "lick_late", "lick_unknown", "pupil_noisy", "rewards", "filename", "check_open", "early_stop"}
+              "lick_late", "lick_unknown", "pupil_noisy", "rewards", "filename", "filename_typo", "check_open", "early_stop"}
 
 
 def off_eye_decisions_text():
@@ -282,6 +285,20 @@ def assays_slide(prs, blank, N, foot):
     TC = pd.read_csv(tcf, dtype=str, encoding="utf-8-sig").fillna("") if tcf.exists() else pd.DataFrame()
     tchk = {(int(q.day), q.cage.strip(), q.mouse.strip()): (q.verdict.strip(), q.note.strip())
             for q in TC.itertuples()} if len(TC) else {}
+    # 2026-11-29 (independent check): assay videos FILMED TODAY but filed as another day by the user (day-15 TST and
+    # Straub = the day-16 data) - the cells say so instead of 'no TST today'
+    import re as _re
+    moved = {}
+    for nf, kind in ((P / "tst_video" / "name_fixes.csv", "TST"), (P / "straub_video" / "name_fixes.csv", "Straub")):
+        if nf.exists():
+            NF = pd.read_csv(nf, dtype=str, encoding="utf-8-sig").fillna("")
+            for q in NF.itertuples():
+                try:
+                    dd = int(str(q.day).strip())
+                except ValueError:
+                    continue
+                if dd != N and _re.search(rf"day{N}(?!\d)", str(q.file), _re.I):
+                    moved[(q.cage.strip(), q.mouse.strip(), kind)] = dd
     rows = []
     for c, m in MICE:
         g = A[(A.cage == c) & (A.mouse == m)]
@@ -293,14 +310,18 @@ def assays_slide(prs, blank, N, foot):
                f"{'camera-view fix' if fix else 'untouched'}; not mouse {nm:g} %" if nm == nm else run)
         look = tst == tst and src != "hand" and nm == nm and nm >= 1.0
         tv = tchk.get((N, c, m))
-        if look and tv:
+        bad = bool(tv) and any(w in tv[0].lower() for w in ("needs a hand score", "not reliable"))   # 2026-11-29
+        if tv and (look or bad):
             chk += f" · checked: {tv[0]}"
         elif look:
             chk += " · NEEDS A LOOK"
         if tst_day or tst == tst:
-            tst_cells = [cell(f"{tst:.1f} %" if tst == tst else "missing", tst == tst and not (look and not tv),
-                              fix or bool(look and tv)),
-                         cell(chk if tst == tst else "-", tst == tst and not (look and not tv), fix or bool(look and tv))]
+            ok_ = tst == tst and not (look and not tv) and not bad
+            tst_cells = [cell(f"{tst:.1f} %" if tst == tst else "missing", ok_, fix or bool(look and tv)),
+                         cell(chk if tst == tst else "-", ok_, fix or bool(look and tv))]
+        elif (c, m, "TST") in moved:
+            tst_cells = [(f"filmed today -> day {moved[(c, m, 'TST')]}", "F2F4F7", MUTED, False),
+                         ("filed as that day (your instruction; tst_video/name_fixes.csv)", "F2F4F7", MUTED, False)]
         else:
             tst_cells = [("no TST today", "F2F4F7", MUTED, False), ("-", "F2F4F7", MUTED, False)]
         row = [(f"{c} {m}", "FFFFFF", TEXT, True), cell(f"{ti:.2f}" if ti == ti else "missing", ti == ti),
@@ -549,7 +570,7 @@ def ti_slide(prs, blank, TIt, foot):
     for k, grp in enumerate(("Active", "Passive")):
         i = len(MICE) + 1 + k
         t.rows[i].height = Inches(rh)
-        MS.style_cell(t.cell(i, 0), [[(f"{grp} median", {"bold": True})]], "FFF6DB", size=9)
+        MS.style_cell(t.cell(i, 0), [[(f"{grp} group median", {"bold": True})]], "FFF6DB", size=9)
         MS.style_cell(t.cell(i, 1), "", "FFF6DB", size=9)
         for j, d in enumerate(days):
             x = TIt[(TIt.day == d) & (TIt.group == grp)].latency_s.dropna()
@@ -569,7 +590,7 @@ def ti_slide(prs, blank, TIt, foot):
     if not side and plot.exists():
         s2 = prs.slides.add_slide(blank)
         MS.add_title(s2, "Tail immersion per day: plot", "One thin line per mouse, thick = group median · shaded = "
-                     "morphine days · Active red, Passive blue")
+                     "morphine days · Active group red, Passive group blue")
         picture(s2, plot, 0.5, 1.45, 12.33, 4.9, "TI plot")
         MS.add_footer(s2, foot)
 
@@ -912,7 +933,7 @@ def build(days, out: Path, pupil_days=None):
     if rp.exists():
         block("results (pupil, Straub, TI, TST, hot plate)")
         MS.image_slide(prs, rp, "Results so far · PR, licking, pupil, tail immersion, Straub, TST, hot plate",
-                       "One line per mouse (Active red, Passive blue) · thick = group median · shaded = morphine days · "
+                       "One line per mouse (Active group red, Passive group blue) · thick = group median · shaded = morphine days · "
                        "PR and licking: only the Passive replay sessions of days 6-10 are left out (yoked: no PR of their own, spout in the mouth); on every other day all 8 mice earn and lick · pupil = the "
                        "tables' pupil (whole-eye mice left out) · Straub = automatic v9.1 or your hand score · numbers: "
                        f"analysis\\days\\results_days{days[0]}-{days[-1]}.csv")
@@ -927,7 +948,7 @@ def build(days, out: Path, pupil_days=None):
         if cp.exists():
             block(f"assays: day 5 vs day {N}")
             MS.image_slide(prs, cp, f"Assays · day 5 (baseline) vs day {N}: TST, hot plate, Straub tail",
-                           "One line per mouse (Active red, Passive blue) · thick = group median · TST automatic, first "
+                           "One line per mouse (Active group red, Passive group blue) · thick = group median · TST automatic, first "
                            "3 min · hot plate your hand score, first 30 s · Straub from day 9 only (no day-5 baseline) · "
                            f"numbers: analysis\\days\\assay_compare_days5-{N}.csv")
     # ---- 2e PR vs tail immersion, TST, hot plate, Straub tail and pupil, both cohorts (added 2026-11-23, user:

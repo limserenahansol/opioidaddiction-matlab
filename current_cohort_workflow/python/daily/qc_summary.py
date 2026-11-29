@@ -36,6 +36,19 @@ COL = {"green": "#d9f2d9", "yellow": "#fff1c2", "red": "#f8c9c9"}
 STAT_RE = re.compile(r"^\s{2}(PASS|INFO|CHECK)\s+(.{16}) (.*)$")
 
 
+
+def alias_why() -> dict:
+    """{session (lower case): why} from <project>/session_aliases.csv (session,cage,mouse[,why]); 2026-11-29"""
+    import csv as _csv
+    f = P / "session_aliases.csv"
+    out = {}
+    if f.exists():
+        with open(f, newline="", encoding="utf-8-sig") as fh:
+            for r in _csv.DictReader(fh):
+                if (r.get("session") or "").strip():
+                    out[r["session"].strip().lower()] = (r.get("why") or "").strip()
+    return out
+
 def check_texts(report):
     """{item: text} of the CHECK lines (with their indented continuation lines) of a session check report"""
     out = {}
@@ -328,8 +341,10 @@ def one_session(s, d, c, m, q, pr, keys):
     elif "B cage/mouse" in items and "session_aliases.csv" in texts.get("B cage/mouse", ""):
         # 2026-11-28 (day 15: 9670grren1 / 9670grren2 - the user wrote "I typo _9670grren1_prday15"): a name the user
         # told us about is filed by session_aliases.csv -> known (yellow), not red
-        F.append((1, "filename", f"'{s.session}'",
-                  f"file name '{s.session}' has a typo; filed as {c} {m} by session_aliases.csv (the user told us)"))
+        why = alias_why().get(str(s.session).strip().lower(), "")   # 2026-11-29: say who decided (independent check)
+        F.append((1, "filename_typo", f"'{s.session}'",
+                  f"file name '{s.session}' has a typo; filed as {c} {m} by session_aliases.csv"
+                  + (f" ({why})" if why else "")))
         handled.add("B cage/mouse")
     for it in items:
         if it not in handled:

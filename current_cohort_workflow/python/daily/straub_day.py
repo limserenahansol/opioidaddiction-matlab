@@ -215,19 +215,29 @@ def table(day: int, mice, log: list):
                 if int(r["day"]) == day:
                     tail[(r["cage"], r["mouse"])] = r["latency_s"]
     import pandas as pd
-    autos, autos_frames = {}, {}
+    autos, autos_frames, seen = {}, {}, {}
     for js in sorted((P / "analysis" / "straub_auto" / f"day{day}").glob("*_summary.json")):
         _, ac, am, ad = parse(js.stem, mice)
         if ac and am and ad == day:
+            seen.setdefault((ac, am), []).append(js.name)
+            if (ac, am) in autos:                  # 2026-11-29: two Straub videos of one mouse-day - ask, never pick
+                continue
             autos[(ac, am)] = json.loads(js.read_text(encoding="utf-8"))
             fr_csv = js.with_name(js.name.replace("_summary.json", "_frames.csv"))
             if fr_csv.exists():
                 autos_frames[(ac, am)] = fr_csv
+    for (ac, am), names in sorted(seen.items()):
+        if len(names) > 1:
+            AD.flag_open_issue(day, ac, am, f"{ac} {am} day {day}: {len(names)} Straub videos - which one?",
+                               f"{len(names)} Straub videos for one mouse-day; all are scored, the table keeps the first "
+                               f"by name until you say which to use", "; ".join(names), True, log)
     rows = []
     for cage in sorted(mice):
         for mouse in sorted(mice[cage]):
             r = dict(day=day, cage=cage, mouse=mouse)
             au = autos.get((cage, mouse))
+            if len(seen.get((cage, mouse), [])) > 1:
+                r["straub_note"] = f"{len(seen[(cage, mouse)])} Straub videos - which to use is asked (first by name kept)"
             if au:
                 r["auto_straub_pct"] = au.get("straub_pct")
                 r["auto_measured_pct"] = au.get("measured_pct")

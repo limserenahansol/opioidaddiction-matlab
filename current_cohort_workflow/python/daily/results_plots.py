@@ -53,6 +53,27 @@ PANELS = [("pr", "PR (last requirement)", "PR = rewards + 1", "Passive replays o
           ("hot_nonmoving_pct", "Hot plate", "non-moving (%)", "your hand score, first 30 s", (0, 105))]
 
 
+
+def filmed_elsewhere() -> dict:
+    """{(kind, day filed): {day filmed}} for assay videos the user filed as another day (tst_video/name_fixes.csv,
+    straub_video/name_fixes.csv; 2026-11-29: the day-15 TST + Straub = the day-16 data)"""
+    import re as _re
+    out = {}
+    for nf, kind0 in ((P / "tst_video" / "name_fixes.csv", None), (P / "straub_video" / "name_fixes.csv", "Straub")):
+        if not nf.exists():
+            continue
+        NF = pd.read_csv(nf, dtype=str, encoding="utf-8-sig").fillna("")
+        for q in NF.itertuples():
+            m = _re.search(r"day(\d+)", str(q.file), _re.I)
+            try:
+                dd = int(str(q.day).strip())
+            except ValueError:
+                continue
+            kind = kind0 or str(getattr(q, "assay", "")).strip().upper()
+            if m and int(m.group(1)) != dd:
+                out.setdefault((kind, dd), set()).add(int(m.group(1)))
+    return out
+
 def last_day() -> int:
     filed = [int(p.name[3:]) for p in (P / "python").glob("day*") if p.name[3:].isdigit()]
     return max(filed) if filed else 1
@@ -135,8 +156,12 @@ def panel(ax, D, key, title, ylabel, note, yr, first):
         lo, hi = float(min(0.0, g.value.min())), float(g.value.max())
         ax.set_ylim(lo - 0.06 * (hi - lo or 1.0), hi + 0.08 * (hi - lo or 1.0))
     n = g.groupby("day").size()
-    ax.set_xlabel(f"day · {note} · n {n.min()}-{n.max()} mice per day" if n.min() != n.max()
-                  else f"day · {note} · n {n.min()} mice per day", fontsize=8.5, color="#52606d")
+    kind = {"straub_pct": "Straub", "tst_nonmoving_pct": "TST", "hot_nonmoving_pct": "HOT"}.get(key)
+    fe = filmed_elsewhere() if kind else {}                   # 2026-11-29: day-16 TST + Straub filmed on day 15
+    moved = "".join(f" · day {d} = filmed on day {', '.join(map(str, sorted(fe[(kind, d)])))}" for d in dd
+                    if (kind, d) in fe)
+    ax.set_xlabel((f"day · {note} · n {n.min()}-{n.max()} mice per day" if n.min() != n.max()
+                   else f"day · {note} · n {n.min()} mice per day") + moved, fontsize=8.5, color="#52606d")
     leg = ax.get_legend()
     if leg is not None and not first:
         leg.remove()

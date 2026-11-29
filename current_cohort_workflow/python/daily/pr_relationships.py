@@ -597,7 +597,7 @@ STYLE = {"Active": dict(m="o", c=GCOL["Active"], fill=True, z=4),
          "Passive": dict(m="o", c=GCOL["Passive"], fill=True, z=3),
          "Passive yoked": dict(m="s", c=GCOL["Passive"], fill=False, z=3)}
 ROW_TITLE = {NAT: "NATURAL REWARD days  (Baseline 3-5 · Withdrawal 14-16)",
-             MOR: "MORPHINE days  (Yoked 6-10 · Equal Access 11-13 · Re-exposure 17-18)  ·  PR = drops earned + 1 (1 drop = 3-4 µL, user 11-28)"}
+             MOR: "MORPHINE days  (Yoked 6-10 · Equal Access 11-13 · Re-exposure 17-18)  ·  PR = drops earned + 1 (1 drop ≈ 3-4 µL, user 11-28; not re-measured for this cohort's 200-ms valve)"}
 PANEL_SETS = {NAT: [("Active · natural reward", "Active", "Active"), ("Passive · natural reward", "Passive", "Passive"),
                     ("Both groups · natural reward", "Both", None)],
               MOR: [("Active · morphine", "Active", "Active"), ("Passive · morphine (own PR)", "P own", "Passive"),
@@ -682,7 +682,7 @@ def cohort_figure(D: pd.DataFrame, R: pd.DataFrame, coh: str, out_png: Path, tit
         fig.add_artist(Line2D([0.006, 0.975], [top + (0.108 if i == 0 else 0.104)] * 2, color="#c9d1da", lw=1.0))
     hd = [Line2D([], [], marker="o", ls="none", color=GCOL["Active"], ms=7, label="Active mouse · own PR"),
           Line2D([], [], marker="o", ls="none", color=GCOL["Passive"], ms=7,
-                 label="Passive mouse · own PR (days 3-5, from day 11)"),
+                 label="Passive group mouse · own PR (days 3-5, from day 11)"),
           Line2D([], [], marker="s", ls="none", color=GCOL["Passive"], mfc="none", mew=1.6, ms=7,
                  label="Passive mouse · Yoked days 6-10: x = drops delivered + 1 (= PR of the replayed partner session; "
                        "a pair shares x)")]
@@ -867,7 +867,7 @@ def main(argv=None) -> int:
         cohort_figure(D, R, "current", o, f"CURRENT cohort (days 1-{nd}) · PR vs tail immersion, TST, hot plate, Straub "
                       "tail and pupil · Active / Passive and natural reward / morphine apart",
                       "4 mice per group: 2 males (9669m, M) + 2 females (9670f, F) - cage = sex · pupil: the whole-eye "
-                      "mice 9669m black (Active) and 9670f black (Passive) are left out, so 3 per group")
+                      "mice 9669m black (Active) and 9670f black (Passive group) are left out, so 3 per group")
         outs.append(o)
     if (D.cohort == "previous").any():
         o = DAYS_DIR / "pr_relationships_previous_cohort.png"

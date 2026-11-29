@@ -179,6 +179,45 @@ def arrange(day: int, srcs, mice, apply: bool, log: list):
     return n
 
 
+OPEN_ISSUES = P / "analysis" / "days" / "qc_open_issues.csv"
+
+
+def flag_open_issue(day: int, cage: str, mouse: str, title: str, issue: str, evidence: str, apply: bool, log: list):
+    """2026-11-29: an open question to the user = a RED row of the QC (analysis/days/qc_open_issues.csv, never green);
+    added once per day + title while it is not 'resolved'"""
+    rows = []
+    if OPEN_ISSUES.exists():
+        with open(OPEN_ISSUES, newline="", encoding="utf-8-sig") as fh:
+            rows = list(csv.DictReader(fh))
+    if any(r.get("title") == title and str(r.get("day")) == str(day) and
+           str(r.get("status", "")).strip().lower() != "resolved" for r in rows):
+        return
+    log.append(f"  !! {title} -> qc_open_issues.csv (RED until you answer)")
+    if apply:
+        new = not OPEN_ISSUES.exists()
+        OPEN_ISSUES.parent.mkdir(parents=True, exist_ok=True)
+        with open(OPEN_ISSUES, "a", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            if new:
+                w.writerow(["day", "cage", "mouse", "title", "issue", "status", "found", "evidence"])
+            w.writerow([day, cage, mouse, title, issue, "open", time.strftime("%Y-%m-%d %H:%M"), evidence])
+
+
+def duplicate_check(day: int, apply: bool, log: list):
+    """2026-11-29 (independent check): two TST (or HOT) videos of one mouse on one day - e.g. the day-15 recording the
+    user filed as day 16 AND a new day-16 recording - must not be resolved silently (knowledge base: 'if filmed again,
+    ask which to use'). Both are scored; the QC shows a RED row until the user answers."""
+    for kind in ("tst", "hot"):
+        by = {}
+        for v in day_videos(kind, day):
+            by.setdefault((v.parent.parent.name, v.parent.name), []).append(v)
+        for (cage, mouse), vs in sorted(by.items()):
+            if len(vs) > 1:
+                flag_open_issue(day, cage, mouse, f"{cage} {mouse} day {day}: {len(vs)} {kind.upper()} videos - which one?",
+                                f"{len(vs)} {kind.upper()} videos for one mouse-day; both are scored, the tables keep the first "
+                                f"by name until you say which to use", "; ".join(x.name for x in vs), apply, log)
+
+
 def day_videos(kind: str, day: int):
     root = P / ("tst_video" if kind == "tst" else "hp_video") / f"day{day}"
     return sorted(p for p in root.glob("*/*/*") if p.is_file() and p.suffix.lower() in VIDEO_EXT)
@@ -332,6 +371,8 @@ def table(day: int):
             hand = [f for f in tst if "_auto" not in f.name.lower()]
             used = (hand or tst or [None])[0]
             r["tst_file"] = used.name if used else ""
+            if len(hand or tst) > 1:              # 2026-11-29: never pick one silently (qc_open_issues.csv row)
+                r["tst_note"] = f"{len(hand or tst)} TST scores for this mouse-day - which to use is asked"
             r["tst_source"] = "" if used is None else ("hand" if used in hand else "automatic, first 180 s")
             if used is not None:
                 S = sio.loadmat(used, squeeze_me=True)
@@ -382,6 +423,7 @@ def main(argv=None) -> int:
     log = []
     print(f"=== ASSAYS day {a.day} (TST first 180 s automatic, HOT first 30 s by hand) ===")
     arrange(a.day, srcs, mice, a.apply, log)
+    duplicate_check(a.day, a.apply, log)
     if not a.no_tst:
         tst_step(a.day, a.apply, log, not a.no_examples)
     hot_step(a.day, a.apply, log)

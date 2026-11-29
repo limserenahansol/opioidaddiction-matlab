@@ -25,6 +25,27 @@ GCOL = {"Active": "#c0392b", "Passive": "#2c6fbb"}
 MICE = [(c, m) for c in ("9669m", "9670f") for m in ("black", "green1", "green2", "white")]
 
 
+
+def filmed_elsewhere() -> dict:
+    """{(kind, day filed): {day filmed}} for assay videos the user filed as another day (tst_video/name_fixes.csv,
+    straub_video/name_fixes.csv; 2026-11-29: the day-15 TST + Straub = the day-16 data)"""
+    import re as _re
+    out = {}
+    for nf, kind0 in ((P / "tst_video" / "name_fixes.csv", None), (P / "straub_video" / "name_fixes.csv", "Straub")):
+        if not nf.exists():
+            continue
+        NF = pd.read_csv(nf, dtype=str, encoding="utf-8-sig").fillna("")
+        for q in NF.itertuples():
+            m = _re.search(r"day(\d+)", str(q.file), _re.I)
+            try:
+                dd = int(str(q.day).strip())
+            except ValueError:
+                continue
+            kind = kind0 or str(getattr(q, "assay", "")).strip().upper()
+            if m and int(m.group(1)) != dd:
+                out.setdefault((kind, dd), set()).add(int(m.group(1)))
+    return out
+
 def groups():
     G = pd.read_csv(P / "cohort_manifest.csv", dtype=str).fillna("")
     return {(r.cage_folder, r.mouse): r.group for r in G.itertuples()}
@@ -94,8 +115,15 @@ def panel(ax, D, meas, days, first):
     ax.spines[["top", "right"]].set_visible(False)
     if first:
         ax.legend(fontsize=8, frameon=False, loc="lower right")
+    kind = "Straub" if meas.startswith("Straub") else ("TST" if meas.startswith("TST") else "HOT")
+    fe = filmed_elsewhere()                                   # 2026-11-29: day-16 TST + Straub filmed on day 15
+    moved = [f"day {d} = videos filmed on day {', '.join(map(str, sorted(fe[(kind, d)])))} (your instruction)"
+             for d in dd if (kind, d) in fe]
+    if moved and not meas.startswith("Straub"):
+        ax.set_xlabel(chr(10).join(moved), fontsize=8.5, color="#52606d")
     if meas.startswith("Straub"):
         notes = ["Straub was recorded from day 9 (no day-5 baseline)"] if set(dd) != set(days) else []
+        notes += moved
         rf = P / "straub_video" / "final_rule_by_day.csv"          # 2026-11-29: per-day rule (user, day 16)
         if rf.exists():
             R = pd.read_csv(rf, dtype=str).fillna("")
