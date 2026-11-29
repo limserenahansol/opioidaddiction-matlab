@@ -84,7 +84,7 @@ def panel(ax, D, meas, days, first):
     for grp, col in GCOL.items():
         M = g[g.group == grp].groupby("day").value.median()
         if len(M):
-            ax.plot([xs[d] for d in M.index], M.values, "-o", color=col, lw=3, ms=7, zorder=3, label=f"{grp} median")
+            ax.plot([xs[d] for d in M.index], M.values, "-o", color=col, lw=3, ms=7, zorder=3, label=f"{grp} group median")
     ax.set_xticks(range(len(dd)))
     ax.set_xticklabels([f"day {d}" for d in dd])
     ax.set_xlim(-0.4, len(dd) - 0.4 + 0.35)

@@ -152,7 +152,7 @@ def draw_plot(ax, Tb, days, break_gaps=False):
         M = Tb[(Tb.group == grp) & Tb.latency_s.notna()].groupby("day").latency_s.median()
         if len(M):
             ax.plot(*gap_xy(M.index, M.values, break_gaps), "-o", color=col, lw=3, ms=6, zorder=3,
-                    label=f"{grp} median")
+                    label=f"{grp} group median")
     ax.plot([], [], "-o", color="#7b8794", alpha=0.5, lw=1.1, ms=3.5, label="one mouse (f = 9670f, m = 9669m)")
     ax.set_xticks(days)
     ax.set_xlim(days[0] - 0.4, days[-1] + 0.6)
@@ -210,7 +210,7 @@ def figure(Tb, days, out_png: Path, out_plot: Path):
             cell(j + 1, i, f"{r.latency_s:.2f}", sub=sub, face=face, bold=True)
     for k, grp in enumerate(("Active", "Passive")):
         i = len(MICE) + 1 + k
-        cell(0, i, f"{grp} median", sub="(range)", bold=True, face="#fff6db", col=GCOL[grp])
+        cell(0, i, f"{grp} group", sub="median (range)", bold=True, face="#fff6db", col=GCOL[grp])
         for j, d in enumerate(days):
             x = Tb[(Tb.day == d) & (Tb.group == grp)].latency_s.dropna()
             if len(x):
@@ -257,7 +257,7 @@ def main(argv=None):
         for grp in ("Active", "Passive"):
             x = Tb[(Tb.day == d) & (Tb.group == grp)].latency_s.dropna()
             if len(x):
-                parts.append(f"{grp} median {x.median():.2f} s (n {len(x)})")
+                parts.append(f"{grp} group median {x.median():.2f} s (n {len(x)})")
         if parts:
             print(f"  day {d} ({phase(d)[0]}): " + ", ".join(parts))
     ns = Tb[Tb.session & Tb.latency_s.isna()]
