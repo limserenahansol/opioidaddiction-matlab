@@ -48,6 +48,19 @@ def filmed_elsewhere() -> dict:
     return out
 
 
+def claude_tst_days() -> set:
+    """days with Claude's per-second TST score (assays_dayN.csv tst_source = 'claude'; 2026-11-29, day 16)"""
+    out = set()
+    for af in (P / "analysis" / "days").glob("day*/assays_day*.csv"):
+        try:
+            A = pd.read_csv(af, dtype=str).fillna("")
+            if "tst_source" in A.columns and (A.tst_source == "claude").any():
+                out.add(int(af.stem.replace("assays_day", "")))
+        except (ValueError, OSError):
+            continue
+    return out
+
+
 def unreliable_tst_days() -> set:
     """days whose AUTOMATIC TST Claude judged not reliable (analysis/tst/tst_checks.csv, latest row per mouse-day says
     'needs a hand score' / 'not reliable') and that have no hand score yet (assays_dayN.csv tst_source); 2026-11-29"""
@@ -68,7 +81,7 @@ def unreliable_tst_days() -> set:
             if af.exists():
                 A = pd.read_csv(af, dtype=str).fillna("")
                 g = A[(A.cage == c) & (A["mouse"] == m)]
-                if len(g) and g.tst_source.iloc[0] == "hand":
+                if len(g) and g.tst_source.iloc[0] in ("hand", "claude"):     # 2026-11-29: Claude's score too
                     continue
             out.add(d)
     return out
@@ -174,7 +187,9 @@ def panel(ax, D, meas, days, first):
     moved = [f"day {d} = videos filmed on day {', '.join(map(str, sorted(fe[(kind, d)])))} (your instruction)"
              for d in dd if (kind, d) in fe]
     if kind == "TST":                                         # 2026-11-29: automatic TST judged not reliable
-        moved += [f"day {d} = automatic, NOT reliable (hand score pending)" for d in dd if d in unreliable_tst_days()]
+        moved += [f"day {d} = automatic, NOT reliable (being re-scored)" for d in dd if d in unreliable_tst_days()]
+        moved += [f"day {d} = Claude's per-second score (your examples: swing = non-moving)" for d in dd
+                  if d in claude_tst_days()]                          # 2026-11-29
     if moved and not meas.startswith("Straub"):
         ax.set_xlabel(chr(10).join(moved), fontsize=8.5, color="#52606d")
     if meas.startswith("Straub"):

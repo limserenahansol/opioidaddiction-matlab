@@ -265,8 +265,7 @@ def assays_slide(prs, blank, N, foot):
                  "HOT = your hand score, first 30 s" +
                  ("" if N in TST_HP_DAYS else " · TST and hot plate only on days 5, 10, 13, 16, 18") +
                  ((" · Straub = automatic v9.1, first 5 min (tail > 25° from the body line; " + (
-                     "a tail on the floor and rearing / grooming = no Straub today, Straub time ÷ all time - your rule, "
-                     "straub_video/final_rule_by_day.csv"           # 2026-11-29 (later): the user's day-16 rule
+                     "a tail on the floor and rearing / grooming = no Straub today - your rule"   # 2026-11-29 (later): day 16
                      if _vrule(ST)                                    # fix check 2: one helper for the rule
                      else "rearing / grooming not counted; " + (
                          "a tail on the floor = no Straub today - your rule, straub_video/final_rule_by_day.csv"
@@ -320,12 +319,16 @@ def assays_slide(prs, blank, N, foot):
         ti, tst, nm = num(r.get("tail_immersion_s")), num(r.get("tst_pct_nonmoving")), num(r.get("tst_not_mouse_pct"))
         run, src = str(r.get("tst_run", "")), str(r.get("tst_source", ""))
         fix = run == "viewfix"
-        chk = ("hand score" if src == "hand" else
+        chk = ("hand score" if src == "hand" else "Claude's per-second score (your examples: swing = non-moving)"
+               if src == "claude" else                                   # 2026-11-29
                f"{'camera-view fix' if fix else 'untouched'}; not mouse {nm:g} %" if nm == nm else run)
-        look = tst == tst and src != "hand" and nm == nm and nm >= 1.0
+        look = tst == tst and src not in ("hand", "claude") and nm == nm and nm >= 1.0
         tv = tchk.get((N, c, m))
-        bad = bool(tv) and src != "hand" and any(w in tv[0].lower() for w in ("needs a hand score", "not reliable"))
-        if tv and (look or bad):
+        bad = bool(tv) and src not in ("hand", "claude") and any(w in tv[0].lower() for w in ("needs a hand score",
+                                                                                    "not reliable"))
+        if tv and bad:                             # 2026-11-29: the verdict says it all (keeps the row at 2 lines)
+            chk = f"checked: {tv[0]}"
+        elif tv and look:
             chk += f" · checked: {tv[0]}"
         elif look:
             chk += " · NEEDS A LOOK"
@@ -358,8 +361,7 @@ def assays_slide(prs, blank, N, foot):
             else:
                 ver = str(q.get("auto_version", "") or "auto")
                 if "vertical body = no Straub" in str(q.get("straub_rule", "") or ""):   # 2026-11-29 (later)
-                    chk_ = (f"auto {ver} · tail on the floor + rearing / grooming = no Straub (your rule) · "
-                            f"Straub time ÷ all time" if sp == sp else "-")
+                    chk_ = (f"auto {ver} · your rule: floor + rearing / grooming = no Straub" if sp == sp else "-")
                 elif str(q.get("straub_rule", "") or "").startswith("tail on the floor"):   # the user's day-16 floor rule
                     chk_ = (f"auto {ver} · tail on the floor = no Straub (your rule) · not counted: vertical {vt:.0f} %"
                             if sp == sp else "-")

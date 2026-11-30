@@ -442,7 +442,8 @@ def table(day: int):
                                 f"{len(hand or tst)} {'hand' if hand else 'automatic'} TST scores for one mouse-day; the "
                                 "daily table keeps the first by name and Step 02 reads the newest file - please say "
                                 "which one to use", "; ".join(f.name for f in (hand or tst)), True, [])
-            r["tst_source"] = "" if used is None else ("hand" if used in hand else "automatic, first 180 s")
+            r["tst_source"] = "" if used is None else (                       # 2026-11-29: Claude's per-second score
+                "claude" if "_claude" in used.name.lower() else "hand" if used in hand else "automatic, first 180 s")
             if used is not None:
                 S = sio.loadmat(used, squeeze_me=True)
                 sc = np.asarray(S["score"]).ravel()

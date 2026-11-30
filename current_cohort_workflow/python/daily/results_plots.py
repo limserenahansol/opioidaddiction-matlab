@@ -74,6 +74,19 @@ def filmed_elsewhere() -> dict:
     return out
 
 
+def claude_tst_days() -> set:
+    """days with Claude's per-second TST score (assays_dayN.csv tst_source = 'claude'; 2026-11-29, day 16)"""
+    out = set()
+    for af in (P / "analysis" / "days").glob("day*/assays_day*.csv"):
+        try:
+            A = pd.read_csv(af, dtype=str).fillna("")
+            if "tst_source" in A.columns and (A.tst_source == "claude").any():
+                out.add(int(af.stem.replace("assays_day", "")))
+        except (ValueError, OSError):
+            continue
+    return out
+
+
 def unreliable_tst_days() -> set:
     """days whose AUTOMATIC TST Claude judged not reliable (analysis/tst/tst_checks.csv, latest row per mouse-day says
     'needs a hand score' / 'not reliable') and that have no hand score yet (assays_dayN.csv tst_source); 2026-11-29"""
@@ -94,7 +107,7 @@ def unreliable_tst_days() -> set:
             if af.exists():
                 A = pd.read_csv(af, dtype=str).fillna("")
                 g = A[(A.cage == c) & (A["mouse"] == m)]
-                if len(g) and g.tst_source.iloc[0] == "hand":
+                if len(g) and g.tst_source.iloc[0] in ("hand", "claude"):     # 2026-11-29: Claude's score too
                     continue
             out.add(d)
     return out
@@ -216,7 +229,9 @@ def panel(ax, D, key, title, ylabel, note, yr, first):
         extra += [f"day {d}: tail on floor + rearing / grooming = no Straub" + chr(10) + "(Straub time / all time)"
                   if d in vertical_rule_days() else f"day {d}: tail on floor = no Straub" for d in dd if d in floor_rule_days()]
     if key == "tst_nonmoving_pct":                         # 2026-11-29: automatic TST judged not reliable
-        extra += [f"day {d} = automatic, NOT reliable (hand score pending)" for d in dd if d in unreliable_tst_days()]
+        extra += [f"day {d} = automatic, NOT reliable (being re-scored)" for d in dd if d in unreliable_tst_days()]
+        extra += [f"day {d} = Claude's per-second score (your examples: swing = non-moving)" for d in dd
+                  if d in claude_tst_days()]                          # 2026-11-29
     ax.set_xlabel((f"day · {note} · n {n.min()}-{n.max()} mice per day" if n.min() != n.max()
                    else f"day · {note} · n {n.min()} mice per day") + ("" if not extra else chr(10) + chr(10).join(extra)),
                   fontsize=8.5, color="#52606d")
