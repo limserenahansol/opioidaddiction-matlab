@@ -1010,7 +1010,14 @@ def build(days, out: Path, pupil_days=None):
         cp = DAYS_DIR / f"assay_compare_days5-{N}.png"
         if cp.exists():
             block(f"assays: day 5 vs day {N}")
-            MS.image_slide(prs, cp, f"Assays · day 5 (baseline) vs day {N}: TST, hot plate; Straub tail day 9 vs {N}",
+            sd_ = []                                            # 2026-11-29 (2nd check): Straub days from the csv
+            try:
+                AC_ = pd.read_csv(DAYS_DIR / f"assay_compare_days5-{N}.csv")
+                sd_ = sorted({int(x) for x in AC_[AC_.measure.astype(str).str.startswith("Straub")].day})
+            except (OSError, ValueError, KeyError, AttributeError):
+                sd_ = []
+            MS.image_slide(prs, cp, f"Assays · day 5 (baseline) vs day {N}: TST, hot plate" +
+                           (("; Straub tail day " + " vs ".join(map(str, sd_))) if sd_ else ""),
                            "One line per mouse (Active group red, Passive group blue) · thick = group median · TST automatic, first "
                            "3 min" + (f" (day {N}: NOT reliable, provisional)" if _tst_unreliable(N) else "") +
                            " · hot plate your hand score, first 30 s · Straub from day 9 only (no day-5 baseline) · "

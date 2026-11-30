@@ -860,19 +860,29 @@ def evaluate_day(day: int, X: Ctx) -> list:
                         f"cannot check the final value: {fr[0].name} has no 'state' column")
         # C7 (2026-11-29, day-16 check): HOT / TST % of the daily table = recomputed from the score file it names
         a7 = AS7[(AS7.cage == cage) & (AS7["mouse"] == mouse)] if len(AS7) else AS7
+        hot_d7 = (P / "hp_video" / f"day{day}").is_dir()          # 2026-11-29 (2nd check): a TST / HOT day
+        tst_d7 = (P / "tst_video" / f"day{day}").is_dir()
+        if not len(a7) and (hot_d7 or tst_d7):
+            add("C7 assay values", cage, mouse, "WARN", f"no row in assays_day{day}.csv on a TST / HOT day")
         if len(a7):
             import scipy.io as sio_
             q7 = a7.iloc[-1]
             for kind, fcol, vcol in (("HOT", "hot_file", "hot_pct_Non-moving"), ("TST", "tst_file", "tst_pct_nonmoving")):
                 fn, tv7 = str(q7.get(fcol, "") or ""), num(q7.get(vcol))
                 if not fn:
+                    if (kind == "HOT" and hot_d7) or (kind == "TST" and tst_d7):
+                        add("C7 assay values", cage, mouse, "WARN", f"{kind}: no score file in assays_day{day}.csv")
                     continue
+                s02 = str(getattr(iv, f"{kind}_File", "") or "") if iv is not None else ""
+                if s02 and Path(s02.replace("\\", "/")).name != fn:
+                    add("C7 assay values", cage, mouse, "FAIL", f"{kind}: Step 02 reads {Path(s02.replace(chr(92), '/')).name}, "
+                        f"the daily table {fn} - re-run Step 02 or say which one")
                 fp = P / "assays" / f"day{day}" / cage / mouse / fn
                 try:
                     S7 = sio_.loadmat(fp, squeeze_me=True)
                     sc7 = np.asarray(S7["score"]).ravel()
                     n7 = int(np.asarray(S7.get("numFrames", len(sc7))).ravel()[0])
-                    mine7 = 100 * float(np.mean(sc7[:n7] == 0))
+                    mine7 = 100 * float(np.mean((sc7 if kind == "HOT" else sc7[:n7]) == 0))   # as assays_day.py
                 except Exception as e7:                      # noqa: BLE001 - report, do not stop
                     add("C7 assay values", cage, mouse, "FAIL", f"{kind}: {fn} could not be read ({e7})")
                     continue

@@ -244,6 +244,34 @@ def current_straub(D: pd.DataFrame) -> pd.DataFrame:
     return D
 
 
+def assay_tables() -> list[Path]:
+    """analysis/days/day<N>/assays_day<N>.csv (no backups); 2026-11-29"""
+    out = []
+    for f in sorted(DAYS_DIR.glob("day*/assays_day*.csv")):
+        mm = re.fullmatch(r"assays_day(\d+)", f.stem)
+        if mm and f.parent.name == f"day{mm.group(1)}":
+            out.append(f)
+    return out
+
+
+def current_tst(D: pd.DataFrame) -> pd.DataFrame:
+    """2026-11-29 (2nd check): a TST that the daily table already takes from a hand or Claude score
+    (assays_dayN.csv tst_source) replaces the Step 02 value at once - Step 02 may still hold the automatic file
+    until it is re-run (as current_straub does for Straub)"""
+    for f in assay_tables():
+        A = pd.read_csv(f, dtype={"cage": str})
+        if "tst_source" not in A.columns:
+            continue
+        d = int(re.fullmatch(r"assays_day(\d+)", f.stem).group(1))
+        for _, r in A.iterrows():
+            if str(r.get("tst_source", "")) in ("hand", "claude"):
+                v = pd.to_numeric(r.get("tst_pct_nonmoving"), errors="coerce")
+                m = (D.mouse_key.astype(str) == f"{str(r.cage)[:4]}_{r.mouse}") & (D.day == d)
+                if m.any() and pd.notna(v):
+                    D.loc[m, "tst"] = float(v)
+    return D
+
+
 def straub_files() -> list[Path]:
     out = []
     for f in sorted(DAYS_DIR.glob("day*/straub_day*.csv")):
@@ -842,6 +870,9 @@ def input_signature(nd: int) -> dict:
     if pt is not None:
         sig["pr_table"] = [pt.name, _md5(pt)]
     sig["straub"] = {f.name: _md5(f) for f in straub_files()}
+    tcf = P / "analysis" / "tst" / "tst_checks.csv"            # 2026-11-29: the TST rules read these too
+    sig["tst_checks"] = _md5(tcf) if tcf.exists() else ""
+    sig["assays"] = {f.name: _md5(f) for f in assay_tables()}
     for k, f in (("prev_cache", PREV_CACHE), ("prev_pairs", PREV_PAIRS), ("prev_notes", PREV_NOTES),
                  ("day_sets", T / "day_sets.csv"), ("code", Path(__file__).resolve())):
         sig[k] = _md5(f) if f.exists() else ""
@@ -877,6 +908,7 @@ def main(argv=None) -> int:
         C = prepare(mouse_day(cur, P / "cohort_manifest.csv"), "current")
         nd = int(C.day.max())
         C = current_straub(C)
+        C = current_tst(C)                           # 2026-11-29: a hand / Claude TST of the daily table wins at once
         C = current_vs_pr_table(C, nd)
         parts.append(C)
         print(f"  current cohort: {cur}")
@@ -906,8 +938,8 @@ def main(argv=None) -> int:
                       "tail and pupil · Active / Passive and natural reward / morphine apart",
                       "4 mice per group: 2 males (9669m, M) + 2 females (9670f, F) - cage = sex · pupil: the whole-eye "
                       "mice 9669m black (Active) and 9670f black (Passive group) are left out, so 3 per group" +
-                      ("" if not unreliable_tst_keys() else " · TST left out on day " + ", ".join(
-                          map(str, sorted({d for _, d in unreliable_tst_keys()}))) +
+                      ("" if not {d for _, d in unreliable_tst_keys() if d <= nd} else " · TST left out on day " + ", ".join(
+                          map(str, sorted({d for _, d in unreliable_tst_keys() if d <= nd}))) +
                        " (automatic, NOT reliable - analysis/tst/tst_checks.csv)"))
         outs.append(o)
     if (D.cohort == "previous").any():
