@@ -234,7 +234,8 @@ def main(argv=None) -> int:
             srcs += [f"{r.cage} {r.mouse} d{d}" for r in S.itertuples() if str(r.straub_final_source).startswith("hand")]
     if srcs:
         hand_txt = ", your hand score: " + ", ".join(srcs)
-    fig.suptitle(f"Assays: day {' vs day '.join(map(str, days))} (TST automatic 3 min · hot plate your hand score 30 s · "
+    fig.suptitle(f"Assays: day {' vs day '.join(map(str, days))} (TST automatic 3 min" + "".join(
+        f", day {d}: Claude's per-second score" for d in days if d in claude_tst_days()) + " · hot plate your hand score 30 s · "
                  f"Straub automatic 5 min{hand_txt})", fontsize=11, color="#1f3a5f", x=0.01, ha="left")
     fig.tight_layout(rect=(0, 0, 1, 0.94))
     fig.savefig(out_png, dpi=120)

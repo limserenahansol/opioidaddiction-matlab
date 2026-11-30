@@ -246,6 +246,15 @@ def _vrule(ST) -> bool:
     return bool(ST is not None and "straub_rule" in ST.columns and
                 ST.straub_rule.astype(str).str.contains("vertical body = no Straub").any())
 
+def _tst_claude(N) -> bool:
+    """2026-11-29: the day's TST in the table comes from Claude's per-second score (assays_dayN.csv tst_source)"""
+    af = DAYS_DIR / f"day{N}" / f"assays_day{N}.csv"
+    if not af.exists():
+        return False
+    A = pd.read_csv(af, dtype=str).fillna("")
+    return "tst_source" in A.columns and (A.tst_source == "claude").any()
+
+
 def _tst_unreliable(N) -> bool:
     """2026-11-29 (day-16 check): the day's automatic TST is marked NOT reliable (analysis/tst/tst_checks.csv latest
     row per mouse) and no hand / Claude score replaced it (assays_dayN.csv tst_source)"""
@@ -282,7 +291,8 @@ def assays_slide(prs, blank, N, foot):
     ST = pd.read_csv(sf, dtype={"cage": str}) if sf.exists() else None
     s = prs.slides.add_slide(blank)
     MS.add_title(s, f"Assays day {N}: tail immersion · TST · hot plate" + (" · Straub tail" if ST is not None else ""),
-                 "TI = the latency you sent (s) · TST = automatic, first 3 min, with a per-frame mouse check · "
+                 "TI = the latency you sent (s) · TST = " + ("Claude's per-second score today (your examples: swing = "
+                 "non-moving), first 3 min · " if _tst_claude(N) else "automatic, first 3 min, with a per-frame mouse check · ") +
                  "HOT = your hand score, first 30 s" +
                  ("" if N in TST_HP_DAYS else " · TST and hot plate only on days 5, 10, 13, 16, 18") +
                  ((" · Straub = automatic v9.1, first 5 min (tail > 25° from the body line; " + (
@@ -340,7 +350,7 @@ def assays_slide(prs, blank, N, foot):
         ti, tst, nm = num(r.get("tail_immersion_s")), num(r.get("tst_pct_nonmoving")), num(r.get("tst_not_mouse_pct"))
         run, src = str(r.get("tst_run", "")), str(r.get("tst_source", ""))
         fix = run == "viewfix"
-        chk = ("hand score" if src == "hand" else "Claude's per-second score (your examples: swing = non-moving)"
+        chk = ("hand score" if src == "hand" else "Claude's per-second score"                  # 2026-11-29: 1 line
                if src == "claude" else                                   # 2026-11-29
                f"{'camera-view fix' if fix else 'untouched'}; not mouse {nm:g} %" if nm == nm else run)
         look = tst == tst and src not in ("hand", "claude") and nm == nm and nm >= 1.0
@@ -407,7 +417,8 @@ def assays_slide(prs, blank, N, foot):
                     "on that day's slides", size=11, color=TEXT, name="Moved Straub note")
     MS.add_text(s, 0.5, 6.2, 12.3, 0.75,
                 f"The original Step 02 reads them from assays\\day{N}\\<cage>\\<mouse>\\ (TI: *_immersion_day{N}.csv, "
-                f"cell B1" + (" · TST: ManualScoringResults_*TST*_AUTO.mat · HOT: ManualScoringResults_*HOT*_first30s.mat) · "
+                f"cell B1" + (" · TST: ManualScoringResults_*TST*_AUTO.mat, or the newest _CLAUDE / hand score · HOT: "
+                              "ManualScoringResults_*HOT*_first30s.mat) · "
                               f"TST examples: analysis\\tst\\day{N}\\examples\\" if tst_day else ")") +
                 f" · table: analysis\\days\\day{N}\\assays_day{N}.csv" + (" · yellow TST = the camera moved during that "
                 "video (moved frames aligned before scoring), or >= 1 % 'not mouse' that Claude checked "
@@ -1020,6 +1031,7 @@ def build(days, out: Path, pupil_days=None):
                            (("; Straub tail day " + " vs ".join(map(str, sd_))) if sd_ else ""),
                            "One line per mouse (Active group red, Passive group blue) · thick = group median · TST automatic, first "
                            "3 min" + (f" (day {N}: NOT reliable, provisional)" if _tst_unreliable(N) else "") +
+                           (f" (day {N}: Claude's per-second score, your examples)" if _tst_claude(N) else "") +
                            " · hot plate your hand score, first 30 s · Straub from day 9 only (no day-5 baseline) · "
                            f"numbers: analysis\\days\\assay_compare_days5-{N}.csv")
     # ---- 2e PR vs tail immersion, TST, hot plate, Straub tail and pupil, both cohorts (added 2026-11-23, user:
