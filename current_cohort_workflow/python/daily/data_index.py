@@ -19,8 +19,12 @@ Kinds, per session: task_log, saleae_sal, saleae_csv, video, eye_box, sync_event
   sync_report, pupil_clean, pupil_qc, wholeeye_clean, step02_input, wholeeye_frames, wholeeye_qc, pupil_aligned,
   session_check, step02_base_input, step02_base_log, tst_score_step02 / hot_score_step02 / tail_immersion_step02 /
   assay (assays/dayN), tst_video, hot_video, hot_scoring_copy, hot_hand_score, tst_auto_result, tst_auto_info,
-  tst_mouse_qc
-per day: day_metrics, pr_checks, day_summary, assays_day, day_other
+  tst_mouse_qc, tst_claude_seconds (Claude's per-second TST labels, analysis/tst/dayN/claude_score; 2026-11-29)
+per day: day_metrics, pr_checks, day_summary, assays_day, day_other, tst_claude_table (claude_score summaries),
+  tst_ask_key (analysis/tst/dayN/ask: the clips sent to the user + the answers)
+TST final (2026-11-29/30): tst_score_step02 = yes for the file the daily table uses (the first non-auto
+  ManualScoringResults*tst*.mat in the mouse folder, else the _AUTO), no for the others and for files in a sub-folder;
+  tst_auto_result = no when that mouse-day uses a Claude / hand score or another video's _AUTO; '_before_' backups = no
 all days: master_<name> (analysis/*.csv), step02_table, step02_other, cohort_table, qc_summary, qc_issues,
   qc_decisions, qc_open_issues, next_steps, routine_log, session_checks_table, cohort_manifest, session_log, tail_immersion_table,
   arrangement_log
@@ -320,12 +324,15 @@ def build(project: Path) -> pd.DataFrame:
         if g.exists():
             X.add(g, kind, "all")
     tst_replaced = set()          # 2026-11-29: (day, cage, mouse) whose TST is a Claude / hand score, not the _AUTO
+    tst_used = {}                 # 2026-11-30 (4th check): (day, cage, mouse) -> name of the file the daily table uses
     for day, cage, mouse, f in sessions(project / "assays"):
         tst_ = sorted(f.glob("ManualScoringResults*tst*.mat"))   # the daily table's choice (assays_day.table)
         hand_ = [x for x in tst_ if "_auto" not in x.name.lower()]
         used_ = (hand_ or tst_ or [None])[0]
         if hand_:
             tst_replaced.add((day, cage, mouse))
+        if used_ is not None:
+            tst_used[(day, cage, mouse)] = used_.name
         for g in sorted(x for x in f.rglob("*") if x.is_file()):
             kind = "assay"
             low = g.name.lower()
@@ -334,6 +341,8 @@ def build(project: Path) -> pd.DataFrame:
                 kind = "tst_score_step02"          # _AUTO = automatic (assays_day.py), _CLAUDE = Claude, else by hand
                 if used_ is not None and g.parent == f and g.suffix.lower() == ".mat":
                     fin = "yes" if g == used_ else "no"            # 2026-11-29: the one the table uses
+                elif g.parent != f:                     # 2026-11-30: the table reads only the mouse folder itself
+                    fin = "no"
                 if "_claude" in low:
                     note = "Claude's per-second TST score, first 180 s (tools/tst_claude_score.py)"
                 elif "_auto" in low:
@@ -343,6 +352,10 @@ def build(project: Path) -> pd.DataFrame:
                             "Claude" if "_claude" in used_.name.lower() else "hand") + " score"
                 else:
                     note = "hand TST score"
+                if g.parent != f:                                       # 2026-11-30 (4th check)
+                    note += " - not used: in a sub-folder (the daily table reads only the mouse folder)"
+                elif fin == "no" and "_auto" not in low and used_ is not None:
+                    note += f" - not used: the daily table uses {used_.name} (2 scores: asked in qc_open_issues.csv)"
             elif low.startswith("manualscoringresults") and "hot" in low:
                 kind = "hot_score_step02"
             elif "immer" in low:
@@ -372,23 +385,33 @@ def build(project: Path) -> pd.DataFrame:
         for vd in sorted(x for x in d.iterdir() if x.is_dir() and x.name != "examples"):
             (cage, mouse), _ = from_name(vd.name)
             rep_ = (n, cage, mouse) in tst_replaced     # 2026-11-29: a Claude / hand score is the day's final TST
+            un_ = tst_used.get((n, cage, mouse), "")    # 2026-11-30 (4th check): 2 videos of one mouse-day
+            oth_ = (not rep_ and bool(un_) and un_.lower() != f"manualscoringresults_{vd.name}_auto.mat".lower())
             for g, kind in ((vd / f"AutoScoringResults_{vd.name}.mat", "tst_auto_result"),
                             (vd / f"{vd.name}_lock.json", "tst_auto_info"),
                             (vd / f"{vd.name}_mouse_qc.csv", "tst_mouse_qc")):
                 if g.exists():
                     X.add(g, kind, n, cage, mouse, sname(n, cage, mouse),
-                          ("no" if rep_ else "yes") if kind == "tst_auto_result" else "",
+                          ("no" if rep_ or oth_ else "yes") if kind == "tst_auto_result" else "",
                           "first 180 s, chosen run" + (" - not used: this mouse-day's TST is a Claude / hand score "
-                                                       "(kind tst_score_step02)" if rep_ else ""))
+                                                       "(kind tst_score_step02)" if rep_ else
+                                                       f" - not used: the daily table uses {un_} (another video of "
+                                                       "this mouse-day)" if oth_ else ""))
         for g in sorted((d / "claude_score").glob("*.csv")) if (d / "claude_score").is_dir() else []:   # 2026-11-29
+            bk_ = "_before_" in g.stem                  # 2026-11-30 (4th check): a backup is kept, not used
             if g.stem.endswith("_seconds"):
                 (cage, mouse), _ = from_name(g.stem[: -len("_seconds")])
-                X.add(g, "tst_claude_seconds", n, cage, mouse, sname(n, cage, mouse), "yes",
+                X.add(g, "tst_claude_seconds", n, cage, mouse, sname(n, cage, mouse), "no" if bk_ else "yes",
                       "Claude's per-second TST labels (active / none), first 180 s = the source of the _CLAUDE.mat")
             else:
-                X.add(g, "tst_claude_table", n, final="yes", note="Claude's TST score: summary / comparison table")
+                X.add(g, "tst_claude_table", n, final="no" if bk_ else "yes",
+                      note="Claude's TST score: summary / comparison table" + (" (backup, not the one to use)"
+                                                                               if bk_ else ""))
         for g in sorted((d / "ask").glob("*.csv")) if (d / "ask").is_dir() else []:
-            X.add(g, "tst_ask_key", n, final="yes", note="TST clips sent to the user for examples + the user's answers")
+            bk_ = "_before_" in g.stem
+            X.add(g, "tst_ask_key", n, final="no" if bk_ else "yes",
+                  note="backup of the clips' key (kept, not the one to use)" if bk_ else
+                  "TST clips sent to the user for examples + the user's answers")
     D = pd.DataFrame(X.rows, columns=COLS)
     return D, approvals
 

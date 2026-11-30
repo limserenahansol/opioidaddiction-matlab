@@ -61,6 +61,30 @@ def claude_tst_days() -> set:
     return out
 
 
+def tst_source_notes() -> dict:
+    """2026-11-30 (4th check): {day: "Claude's per-second score (...)" / 'your hand score', with 'for k of n mice' on a
+    mixed day} from assays_dayN.csv tst_source per mouse; days whose TST is automatic for every mouse are left out"""
+    out = {}
+    for af in (P / "analysis" / "days").glob("day*/assays_day*.csv"):
+        d_ = af.stem.replace("assays_day", "")
+        if not d_.isdigit() or af.parent.name != f"day{d_}":
+            continue
+        try:
+            A = pd.read_csv(af, dtype=str).fillna("")
+        except (ValueError, OSError):
+            continue
+        if "tst_source" not in A.columns or "tst_file" not in A.columns:
+            continue
+        A = A[A.tst_file != ""]
+        n, kc, kh = len(A), int((A.tst_source == "claude").sum()), int((A.tst_source == "hand").sum())
+        parts = (["Claude's per-second score" + (f" for {kc} of {n} mice" if kc < n else "") +
+                  " (your examples: swing = non-moving)"] if kc else []) + \
+                (["your hand score" + (f" for {kh} of {n} mice" if kh < n else "")] if kh else [])
+        if parts:
+            out[int(d_)] = " + ".join(parts) + (", automatic for the rest" if kc + kh < n else "")
+    return out
+
+
 def unreliable_tst_days() -> set:
     """days whose AUTOMATIC TST Claude judged not reliable (analysis/tst/tst_checks.csv, latest row per mouse-day says
     'needs a hand score' / 'not reliable') and that have no hand score yet (assays_dayN.csv tst_source); 2026-11-29"""
@@ -188,8 +212,7 @@ def panel(ax, D, meas, days, first):
              for d in dd if (kind, d) in fe]
     if kind == "TST":                                         # 2026-11-29: automatic TST judged not reliable
         moved += [f"day {d} = automatic, NOT reliable (being re-scored)" for d in dd if d in unreliable_tst_days()]
-        moved += [f"day {d} = Claude's per-second score (your examples: swing = non-moving)" for d in dd
-                  if d in claude_tst_days()]                          # 2026-11-29
+        moved += [f"day {d} = {t}" for d, t in sorted(tst_source_notes().items()) if d in dd]   # 2026-11-30: per mouse
     if moved and not meas.startswith("Straub"):
         ax.set_xlabel(chr(10).join(moved), fontsize=8.5, color="#52606d")
     if meas.startswith("Straub"):
@@ -236,7 +259,8 @@ def main(argv=None) -> int:
         hand_txt = ", your hand score: " + ", ".join(srcs)
     import textwrap                                # 2026-11-30: a long title (many days) wraps instead of running off
     title_ = (f"Assays: day {' vs day '.join(map(str, days))} (TST automatic 3 min" + "".join(
-        f", day {d}: Claude's per-second score" for d in days if d in claude_tst_days()) + " · hot plate your hand score 30 s · "
+        f", day {d}: " + t.replace(" (your examples: swing = non-moving)", "") for d, t in sorted(tst_source_notes().items())
+        if d in days) + " · hot plate your hand score 30 s · "
               f"Straub automatic 5 min{hand_txt})")
     lines_ = textwrap.wrap(title_, 180) or [title_]
     fig.suptitle("\n".join(lines_), fontsize=11, color="#1f3a5f", x=0.01, ha="left")

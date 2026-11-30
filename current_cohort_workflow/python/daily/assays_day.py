@@ -380,6 +380,36 @@ def hot_step(day: int, apply: bool, log: list):
                    f"cd('{mdir.as_posix()}'); manual_scoring_video_multibehavior_speed('{sdir.as_posix()}', 1)")
 
 
+def tst_mix(day: int) -> dict:
+    """2026-11-30 (4th check): {(cage, mouse): 'claude' | 'hand' | 'automatic'} = the TST score the daily table uses for
+    each mouse of day N (the rule of table(): the first non-auto ManualScoringResults*tst*.mat, else the _AUTO)"""
+    dd = P / "assays" / f"day{day}"
+    out = {}
+    for c in (sorted(x for x in dd.iterdir() if x.is_dir()) if dd.exists() else []):
+        for adir in sorted(x for x in c.iterdir() if x.is_dir()):
+            tst = sorted(adir.glob("ManualScoringResults*tst*.mat"))
+            hand = [f for f in tst if "_auto" not in f.name.lower()]
+            used = (hand or tst or [None])[0]
+            if used is not None:
+                out[(c.name, adir.name)] = ("claude" if "_claude" in used.name.lower() else
+                                            "hand" if used in hand else "automatic")
+    return out
+
+
+def tst_mix_text(day: int, n_mice: int) -> str:
+    """2026-11-30: 'automatic' / "Claude's per-second score" / 'hand score' for day N, with the counts on a mixed day"""
+    m = list(tst_mix(day).values())
+    kc, kh = m.count("claude"), m.count("hand")
+    if not kc and not kh:
+        return "automatic"
+    if kc == n_mice:
+        return "Claude's per-second score"
+    if kh == n_mice:
+        return "hand score"
+    parts = ([f"Claude's per-second score for {kc}"] if kc else []) + ([f"a hand score for {kh}"] if kh else [])
+    return " and ".join(parts) + f" of {n_mice} mice" + (", automatic for the rest" if kc + kh < n_mice else "")
+
+
 def tst_hand_step(day: int, apply: bool, log: list, make_copies: bool):
     """2026-11-29: first-180-s TST copies for the manual scorer (only with --tst-hand) + filing of its hand scores"""
     vids = day_videos("tst", day)
@@ -413,15 +443,17 @@ def tst_hand_step(day: int, apply: bool, log: list, make_copies: bool):
     if sdir.exists():
         n_v = len(list(sdir.glob("*_first180s.mp4")))
         mdir = T / "opioidaddiction-matlab" / "current_cohort_workflow" / "matlab"
-        dd_ = P / "assays" / f"day{day}"                 # 2026-11-29: Claude's per-second score filed -> say so
-        n_cl = sum(1 for f in (dd_.glob("*/*/ManualScoringResults*.mat") if dd_.exists() else [])
-                   if "tst" in f.name.lower() and "_claude" in f.name.lower())
-        if n_cl:
-            log.append(f"  TST: Claude's per-second score filed for {n_cl} mice (tools/tst_claude_score.py; the table "
-                       f"and Step 02 use it) - the {n_v} first-180-s copies are not needed for hand scoring")
-        else:
-            log.append(f"  TST by hand: {n_v} copy(ies), {len(outs)} scored. To score at real time (no key = Non-moving): "
-                       f"in MATLAB cd('{mdir.as_posix()}'); manual_scoring_video_multibehavior_speed('{sdir.as_posix()}', 1)")
+        mix_ = tst_mix(day)                              # 2026-11-30 (4th check): count MICE (the table's choice)
+        kc = sum(1 for v in mix_.values() if v == "claude")
+        nm_ = sum(len(v) for v in known_mice(P).values())
+        if kc:
+            log.append(f"  TST: Claude's per-second score filed for {kc} of {nm_} mice (tools/tst_claude_score.py; the "
+                       f"table and Step 02 use it)" + (f" - the {n_v} first-180-s copies are not needed for hand "
+                                                       "scoring" if kc >= nm_ else ""))
+        if kc < nm_:
+            log.append(f"  TST by hand" + (" (the other mice)" if kc else "") + f": {n_v} copy(ies), {len(outs)} scored. "
+                       f"To score at real time (no key = Non-moving): in MATLAB cd('{mdir.as_posix()}'); "
+                       f"manual_scoring_video_multibehavior_speed('{sdir.as_posix()}', 1)")
 
 
 def table(day: int):
@@ -505,11 +537,8 @@ def main(argv=None) -> int:
     mice = known_mice(P)
     srcs = [Path(s) for s in a.src] if a.src else default_src()
     log = []
-    dd_ = P / "assays" / f"day{a.day}"                     # 2026-11-29: say which TST score the day has
-    cl_ = any("tst" in f.name.lower() and "_claude" in f.name.lower()
-              for f in (dd_.glob("*/*/ManualScoringResults*.mat") if dd_.exists() else []))
-    print(f"=== ASSAYS day {a.day} (TST first 180 s " + ("Claude's per-second score" if cl_ else "automatic") +
-          ", HOT first 30 s by hand) ===")
+    nm_ = sum(len(v) for v in mice.values())             # 2026-11-30 (4th check): per mouse, a mixed day says so
+    print(f"=== ASSAYS day {a.day} (TST first 180 s {tst_mix_text(a.day, nm_)}, HOT first 30 s by hand) ===")
     arrange(a.day, srcs, mice, a.apply, log)
     duplicate_check(a.day, a.apply, log)
     if not a.no_tst:

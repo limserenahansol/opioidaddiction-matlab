@@ -255,6 +255,54 @@ def _tst_claude(N) -> bool:
     return "tst_source" in A.columns and (A.tst_source == "claude").any()
 
 
+def _tst_mix(N) -> dict:
+    """2026-11-30 (4th check): number of mice of day N per TST source of the table (assays_dayN.csv tst_source):
+    'claude', 'hand', 'auto' - the texts follow the mice, not the day (a mixed day has more than one)"""
+    out = {"claude": 0, "hand": 0, "auto": 0}
+    af = DAYS_DIR / f"day{N}" / f"assays_day{N}.csv"
+    if not af.exists():
+        return out
+    A = pd.read_csv(af, dtype=str).fillna("")
+    if "tst_file" not in A.columns:
+        return out
+    for q in A.itertuples():
+        if str(getattr(q, "tst_file", "")):
+            src = str(getattr(q, "tst_source", ""))
+            out["claude" if src == "claude" else "hand" if src == "hand" else "auto"] += 1
+    return out
+
+
+def _tst_text(N) -> str:
+    """2026-11-30: "Claude's per-second score" / 'your hand score' / 'automatic'; a mixed day: each with its mice"""
+    m = _tst_mix(N)
+    parts = [(m[k], t) for k, t in (("claude", "Claude's per-second score"), ("hand", "your hand score"),
+                                    ("auto", "automatic")) if m[k]]
+    if len(parts) == 1:
+        return parts[0][1]
+    return " + ".join(f"{t} ({k} mice)" for k, t in parts) if parts else "automatic"
+
+
+def _tst_where(N) -> str:
+    """2026-11-30: where the day's TST scores can be looked at, for each source the day has"""
+    m = _tst_mix(N)
+    w = []
+    if m["claude"]:
+        w.append(f"TST: Claude's per-second labels in analysis\\tst\\day{N}\\claude_score\\" +
+                 ("" if m["auto"] else " (the sheets in examples\\ show the automatic scorer)"))
+    if m["auto"] or not (m["claude"] or m["hand"]):
+        w.append(f"TST examples: analysis\\tst\\day{N}\\examples\\" + (" (automatic mice)" if m["claude"] or m["hand"]
+                                                                       else ""))
+    if m["hand"]:
+        w.append(f"TST hand scores: tst_video\\day{N}_first180s\\output\\")
+    return " · ".join(w)
+
+
+def _tst_auto_legend(N) -> bool:
+    """2026-11-30: the automatic-TST colour legend is needed when a mouse has the automatic TST (or no TST yet)"""
+    m = _tst_mix(N)
+    return bool(m["auto"]) or not (m["claude"] or m["hand"])
+
+
 def _tst_unreliable(N) -> bool:
     """2026-11-29 (day-16 check): the day's automatic TST is marked NOT reliable (analysis/tst/tst_checks.csv latest
     row per mouse) and no hand / Claude score replaced it (assays_dayN.csv tst_source)"""
@@ -291,8 +339,12 @@ def assays_slide(prs, blank, N, foot):
     ST = pd.read_csv(sf, dtype={"cage": str}) if sf.exists() else None
     s = prs.slides.add_slide(blank)
     MS.add_title(s, f"Assays day {N}: tail immersion · TST · hot plate" + (" · Straub tail" if ST is not None else ""),
-                 "TI = the latency you sent (s) · TST = " + ("Claude's per-second score today (your examples: swing = "
-                 "non-moving), first 3 min · " if _tst_claude(N) else "automatic, first 3 min, with a per-frame mouse check · ") +
+                 "TI = the latency you sent (s) · TST = " + {              # 2026-11-30 (4th check): per mouse source
+                     "Claude's per-second score": "Claude's per-second score today (your examples: swing = non-moving), "
+                                                  "first 3 min · ",
+                     "your hand score": "your hand score, first 3 min · ",
+                     "automatic": "automatic, first 3 min, with a per-frame mouse check · "}.get(
+                     _tst_text(N), _tst_text(N) + ", first 3 min · ") +
                  "HOT = your hand score, first 30 s" +
                  ("" if N in TST_HP_DAYS else " · TST and hot plate only on days 5, 10, 13, 16, 18") +
                  ((" · Straub = automatic v9.1, first 5 min (tail > 25° from the body line; " + (
@@ -419,12 +471,10 @@ def assays_slide(prs, blank, N, foot):
                 f"The original Step 02 reads them from assays\\day{N}\\<cage>\\<mouse>\\ (TI: *_immersion_day{N}.csv, "
                 f"cell B1" + (" · TST: ManualScoringResults_*TST*_AUTO.mat, or the newest _CLAUDE / hand score · HOT: "
                               "ManualScoringResults_*HOT*_first30s.mat) · "
-                              + (f"TST: Claude's per-second labels in analysis\\tst\\day{N}\\claude_score\\ (the "
-                                 f"sheets in examples\\ show the automatic scorer)" if _tst_claude(N) else
-                                 f"TST examples: analysis\\tst\\day{N}\\examples\\") if tst_day else ")") +
+                              + _tst_where(N) if tst_day else ")") +           # 2026-11-30: per source
                 f" · table: analysis\\days\\day{N}\\assays_day{N}.csv" + (" · yellow TST = the camera moved during that "
                 "video (moved frames aligned before scoring), or >= 1 % 'not mouse' that Claude checked "
-                "(analysis\\tst\\tst_checks.csv); red = not checked yet, or checked: NOT reliable" + (" (Step 02 has this automatic TST too until it is replaced)" if _tst_unreliable(N) else "") if tst_day and not _tst_claude(N) else "") + (" · yellow Straub = your hand score (" + ("all frames today, your rule" if _vrule(ST) else "over the counting frames")
+                "(analysis\\tst\\tst_checks.csv); red = not checked yet, or checked: NOT reliable" + (" (Step 02 has this automatic TST too until it is replaced)" if _tst_unreliable(N) else "") if tst_day and _tst_auto_legend(N) else "") + (" · yellow Straub = your hand score (" + ("all frames today, your rule" if _vrule(ST) else "over the counting frames")
                                     + ")" if ST is not None and "straub_final_source" in ST.columns and
                                     ST.straub_final_source.astype(str).str.startswith("hand").any()
                                     else "") + (f" · Straub: analysis\\days\\day{N}\\straub_day{N}.csv, frames + traces in "
@@ -1033,7 +1083,8 @@ def build(days, out: Path, pupil_days=None):
                            (("; Straub tail day " + " vs ".join(map(str, sd_))) if sd_ else ""),
                            "One line per mouse (Active group red, Passive group blue) · thick = group median · TST automatic, first "
                            "3 min" + (f" (day {N}: NOT reliable, provisional)" if _tst_unreliable(N) else "") +
-                           (f" (day {N}: Claude's per-second score, your examples)" if _tst_claude(N) else "") +
+                           ("" if _tst_text(N) == "automatic" else f" (day {N}: {_tst_text(N)}" + (   # 2026-11-30
+                               ", your examples)" if _tst_text(N) == "Claude's per-second score" else ")")) +
                            " · hot plate your hand score, first 30 s · Straub from day 9 only (no day-5 baseline) · "
                            f"numbers: analysis\\days\\assay_compare_days5-{N}.csv")
     # ---- 2e PR vs tail immersion, TST, hot plate, Straub tail and pupil, both cohorts (added 2026-11-23, user:

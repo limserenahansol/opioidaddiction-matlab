@@ -386,7 +386,10 @@ def table(day: int, mice, log: list):
                                                                  "vertical-body rule not applied (no v9.1 frames "
                                                                  "with a 'state' column)") if x)
             else:
-                r["straub_rule"] = "v9.1 default: tail on the floor not counted" if au and not r.get("straub_file") else ("hand score (a tail on the floor is 'no key' = no Straub)" if r.get("straub_file") else "")
+                src_ = str(r.get("straub_final_source", ""))   # 2026-11-30 (4th check): the label follows the value used
+                r["straub_rule"] = ("hand score (a tail on the floor is 'no key' = no Straub)" if src_.startswith("hand")
+                                    else "v9.1 default: tail on the floor not counted" if src_.startswith("automatic")
+                                    else "")
             r["tail_immersion_s"] = tail.get((cage, mouse), "")
             rows.append(r)
     out = P / "analysis" / "days" / f"day{day}" / f"straub_day{day}.csv"
@@ -430,10 +433,11 @@ def main(argv=None) -> int:
                    f"9670fgreen1_straub_day{a.day}.mp4)")
     if a.apply and vids:                       # no table on days without Straub videos
         out, rows = table(a.day, mice, log)
-        n_h = sum(1 for r in rows if r.get("straub_file"))           # 2026-11-29: hand and automatic counted apart
-        n_a = sum(1 for r in rows if not r.get("straub_file") and
-                  str(r.get("straub_final_source", "")).startswith("automatic"))
-        log.append(f"  table: {out.relative_to(P).as_posix()} ({n_h} hand-scored, {n_a} automatic)")
+        n_h = sum(1 for r in rows if str(r.get("straub_final_source", "")).startswith("hand"))    # 2026-11-30: by
+        n_a = sum(1 for r in rows if str(r.get("straub_final_source", "")).startswith("automatic"))  # the value used
+        n_f = sum(1 for r in rows if r.get("straub_file"))
+        log.append(f"  table: {out.relative_to(P).as_posix()} ({n_h} hand-scored, {n_a} automatic" +
+                   (f"; {n_f} hand-score file(s) found" if n_f != n_h else "") + ")")
     print("\n".join(log) + ("" if a.apply else "\n(dry run - nothing written)"))
     return 0
 

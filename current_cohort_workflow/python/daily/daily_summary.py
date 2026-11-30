@@ -1047,6 +1047,11 @@ def main(argv=None):
             rc_ppt = subprocess.run([sys.executable, "-B", str(TOOLS / "routine_ppt.py")]).returncode
             if rc_ppt:
                 print("  !! routine_ppt.py could not finish (see above)")
+            # 2026-11-30 (4th check): the deck refreshes the pupil-check tables and the comparison picture after the
+            # first index run -> index once more, so analysis/data_index.csv has their final sizes and times
+            print("\n=== DATA INDEX (again, after the deck) ===")
+            if subprocess.run([sys.executable, "-B", str(TOOLS / "data_index.py"), "--quiet"]).returncode:
+                print("  !! data_index.py could not finish (see above)")
     days = sorted((PROJECT / "analysis" / "days").glob("day*")) if (PROJECT / "analysis" / "days").exists() else []
     print("\nDone. QC first:", PROJECT / "analysis" / "days" / "qc_summary_days1-N.png", "(red = needs a look)")
     print("  Per-day summaries:", ", ".join(d.name for d in days) or "-")

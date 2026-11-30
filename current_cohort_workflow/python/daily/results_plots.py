@@ -87,6 +87,30 @@ def claude_tst_days() -> set:
     return out
 
 
+def tst_source_notes() -> dict:
+    """2026-11-30 (4th check): {day: "Claude's per-second score (...)" / 'your hand score', with 'for k of n mice' on a
+    mixed day} from assays_dayN.csv tst_source per mouse; days whose TST is automatic for every mouse are left out"""
+    out = {}
+    for af in (P / "analysis" / "days").glob("day*/assays_day*.csv"):
+        d_ = af.stem.replace("assays_day", "")
+        if not d_.isdigit() or af.parent.name != f"day{d_}":
+            continue
+        try:
+            A = pd.read_csv(af, dtype=str).fillna("")
+        except (ValueError, OSError):
+            continue
+        if "tst_source" not in A.columns or "tst_file" not in A.columns:
+            continue
+        A = A[A.tst_file != ""]
+        n, kc, kh = len(A), int((A.tst_source == "claude").sum()), int((A.tst_source == "hand").sum())
+        parts = (["Claude's per-second score" + (f" for {kc} of {n} mice" if kc < n else "") +
+                  " (your examples: swing = non-moving)"] if kc else []) + \
+                (["your hand score" + (f" for {kh} of {n} mice" if kh < n else "")] if kh else [])
+        if parts:
+            out[int(d_)] = " + ".join(parts) + (", automatic for the rest" if kc + kh < n else "")
+    return out
+
+
 def unreliable_tst_days() -> set:
     """days whose AUTOMATIC TST Claude judged not reliable (analysis/tst/tst_checks.csv, latest row per mouse-day says
     'needs a hand score' / 'not reliable') and that have no hand score yet (assays_dayN.csv tst_source); 2026-11-29"""
@@ -234,8 +258,7 @@ def panel(ax, D, key, title, ylabel, note, yr, first):
                       " = % of all time"]
     if key == "tst_nonmoving_pct":                         # 2026-11-29: automatic TST judged not reliable
         extra += [f"day {d} = automatic, NOT reliable (being re-scored)" for d in dd if d in unreliable_tst_days()]
-        extra += [f"day {d} = Claude's per-second score (your examples: swing = non-moving)" for d in dd
-                  if d in claude_tst_days()]                          # 2026-11-29
+        extra += [f"day {d} = {t}" for d, t in sorted(tst_source_notes().items()) if d in dd]   # 2026-11-30: per mouse
     ax.set_xlabel((f"day · {note} · n {n.min()}-{n.max()} mice per day" if n.min() != n.max()
                    else f"day · {note} · n {n.min()} mice per day") + ("" if not extra else chr(10) + chr(10).join(extra)),
                   fontsize=8.5, color="#52606d")
