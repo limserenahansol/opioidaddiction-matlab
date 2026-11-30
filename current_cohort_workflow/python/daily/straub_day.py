@@ -412,7 +412,8 @@ def main(argv=None) -> int:
     AD.idle()
     mice = AD.known_mice(P)
     log = []
-    print(f"=== STRAUB TAIL day {a.day} (first {a.seconds:g} s, scored by hand: key 'a' held while the tail is up) ===")
+    print(f"=== STRAUB TAIL day {a.day} (first {a.seconds:g} s: automatic score" + (" skipped" if a.no_auto else "") +
+          ", a hand score where one is saved - key 'a' held while the tail is up) ===")   # 2026-11-29 wording
     arrange(a.day, [Path(s) for s in a.src] if a.src else AD.default_src(), mice, a.apply, log)
     vids, sdir = copies(a.day, a.seconds, a.apply, log)
     file_scores(a.day, sdir, mice, a.apply, log)
@@ -421,14 +422,18 @@ def main(argv=None) -> int:
     if vids:
         mdir = T / "opioidaddiction-matlab" / "current_cohort_workflow" / "matlab"
         n_done = len(list((sdir / "output").glob("ManualScoringResults_*.mat"))) if (sdir / "output").exists() else 0
-        log.append(f"  {len(vids)} video(s), {n_done} scored. To score at real time (hold 'a' while the tail is up): "
+        log.append(f"  {len(vids)} video(s), {n_done} scored by hand. To score by hand at real time (hold 'a' while "
+                   f"the tail is up): "
                    f"in MATLAB cd('{mdir.as_posix()}'); manual_scoring_video_multibehavior_speed('{sdir.as_posix()}', 1)")
     else:
         log.append(f"  no Straub video for day {a.day} yet (name needs 'straub', the mouse and 'day{a.day}', e.g. "
                    f"9670fgreen1_straub_day{a.day}.mp4)")
     if a.apply and vids:                       # no table on days without Straub videos
         out, rows = table(a.day, mice, log)
-        log.append(f"  table: {out.relative_to(P).as_posix()} ({sum(1 for r in rows if r['straub_file'])} scored)")
+        n_h = sum(1 for r in rows if r.get("straub_file"))           # 2026-11-29: hand and automatic counted apart
+        n_a = sum(1 for r in rows if not r.get("straub_file") and
+                  str(r.get("straub_final_source", "")).startswith("automatic"))
+        log.append(f"  table: {out.relative_to(P).as_posix()} ({n_h} hand-scored, {n_a} automatic)")
     print("\n".join(log) + ("" if a.apply else "\n(dry run - nothing written)"))
     return 0
 

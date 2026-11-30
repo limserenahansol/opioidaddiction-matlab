@@ -319,18 +319,35 @@ def build(project: Path) -> pd.DataFrame:
                     (project / "assays" / "tail_immersion_all.csv", "tail_immersion_table")):
         if g.exists():
             X.add(g, kind, "all")
+    tst_replaced = set()          # 2026-11-29: (day, cage, mouse) whose TST is a Claude / hand score, not the _AUTO
     for day, cage, mouse, f in sessions(project / "assays"):
+        tst_ = sorted(f.glob("ManualScoringResults*tst*.mat"))   # the daily table's choice (assays_day.table)
+        hand_ = [x for x in tst_ if "_auto" not in x.name.lower()]
+        used_ = (hand_ or tst_ or [None])[0]
+        if hand_:
+            tst_replaced.add((day, cage, mouse))
         for g in sorted(x for x in f.rglob("*") if x.is_file()):
             kind = "assay"
             low = g.name.lower()
+            fin, note = "", ""
             if low.startswith("manualscoringresults") and "tst" in low:
-                kind = "tst_score_step02"          # _AUTO = automatic (assays_day.py), else a hand score
+                kind = "tst_score_step02"          # _AUTO = automatic (assays_day.py), _CLAUDE = Claude, else by hand
+                if used_ is not None and g.parent == f and g.suffix.lower() == ".mat":
+                    fin = "yes" if g == used_ else "no"            # 2026-11-29: the one the table uses
+                if "_claude" in low:
+                    note = "Claude's per-second TST score, first 180 s (tools/tst_claude_score.py)"
+                elif "_auto" in low:
+                    note = "automatic TST, first 180 s"
+                    if hand_:
+                        note += " - not used: replaced by the " + (
+                            "Claude" if "_claude" in used_.name.lower() else "hand") + " score"
+                else:
+                    note = "hand TST score"
             elif low.startswith("manualscoringresults") and "hot" in low:
                 kind = "hot_score_step02"
             elif "immer" in low:
                 kind = "tail_immersion_step02"
-            X.add(g, kind, day, cage, mouse, sname(day, cage, mouse),
-                  note="automatic TST, first 180 s" if "_auto" in low else "")
+            X.add(g, kind, day, cage, mouse, sname(day, cage, mouse), final=fin, note=note)
     # assay videos (2026-11-18): originals copied by assays_day.py, HOT first-30-s scoring copies + hand scores, TST
     # automatic results (the chosen run is the AutoScoringResults file in the video's folder root)
     for root_name, kind in (("tst_video", "tst_video"), ("hp_video", "hot_video")):
@@ -354,12 +371,24 @@ def build(project: Path) -> pd.DataFrame:
         n = int(m.group(1))
         for vd in sorted(x for x in d.iterdir() if x.is_dir() and x.name != "examples"):
             (cage, mouse), _ = from_name(vd.name)
+            rep_ = (n, cage, mouse) in tst_replaced     # 2026-11-29: a Claude / hand score is the day's final TST
             for g, kind in ((vd / f"AutoScoringResults_{vd.name}.mat", "tst_auto_result"),
                             (vd / f"{vd.name}_lock.json", "tst_auto_info"),
                             (vd / f"{vd.name}_mouse_qc.csv", "tst_mouse_qc")):
                 if g.exists():
                     X.add(g, kind, n, cage, mouse, sname(n, cage, mouse),
-                          "yes" if kind == "tst_auto_result" else "", "first 180 s, chosen run")
+                          ("no" if rep_ else "yes") if kind == "tst_auto_result" else "",
+                          "first 180 s, chosen run" + (" - not used: this mouse-day's TST is a Claude / hand score "
+                                                       "(kind tst_score_step02)" if rep_ else ""))
+        for g in sorted((d / "claude_score").glob("*.csv")) if (d / "claude_score").is_dir() else []:   # 2026-11-29
+            if g.stem.endswith("_seconds"):
+                (cage, mouse), _ = from_name(g.stem[: -len("_seconds")])
+                X.add(g, "tst_claude_seconds", n, cage, mouse, sname(n, cage, mouse), "yes",
+                      "Claude's per-second TST labels (active / none), first 180 s = the source of the _CLAUDE.mat")
+            else:
+                X.add(g, "tst_claude_table", n, final="yes", note="Claude's TST score: summary / comparison table")
+        for g in sorted((d / "ask").glob("*.csv")) if (d / "ask").is_dir() else []:
+            X.add(g, "tst_ask_key", n, final="yes", note="TST clips sent to the user for examples + the user's answers")
     D = pd.DataFrame(X.rows, columns=COLS)
     return D, approvals
 

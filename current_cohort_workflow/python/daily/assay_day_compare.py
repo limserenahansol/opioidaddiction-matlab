@@ -234,10 +234,13 @@ def main(argv=None) -> int:
             srcs += [f"{r.cage} {r.mouse} d{d}" for r in S.itertuples() if str(r.straub_final_source).startswith("hand")]
     if srcs:
         hand_txt = ", your hand score: " + ", ".join(srcs)
-    fig.suptitle(f"Assays: day {' vs day '.join(map(str, days))} (TST automatic 3 min" + "".join(
+    import textwrap                                # 2026-11-30: a long title (many days) wraps instead of running off
+    title_ = (f"Assays: day {' vs day '.join(map(str, days))} (TST automatic 3 min" + "".join(
         f", day {d}: Claude's per-second score" for d in days if d in claude_tst_days()) + " · hot plate your hand score 30 s · "
-                 f"Straub automatic 5 min{hand_txt})", fontsize=11, color="#1f3a5f", x=0.01, ha="left")
-    fig.tight_layout(rect=(0, 0, 1, 0.94))
+              f"Straub automatic 5 min{hand_txt})")
+    lines_ = textwrap.wrap(title_, 180) or [title_]
+    fig.suptitle("\n".join(lines_), fontsize=11, color="#1f3a5f", x=0.01, ha="left")
+    fig.tight_layout(rect=(0, 0, 1, 0.94 - 0.025 * (len(lines_) - 1)))
     fig.savefig(out_png, dpi=120)
     plt.close(fig)
     print(out_png)

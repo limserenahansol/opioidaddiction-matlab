@@ -284,7 +284,8 @@ def tst_step(day: int, apply: bool, log: list, examples: bool):
         hand = [f for f in adir.glob("ManualScoringResults*tst*.mat") if "_auto" not in f.name.lower()] \
             if adir.exists() else []
         if hand:
-            log.append(f"  {cage} {mouse}: hand TST score {hand[0].name} is used; the automatic one is not written")
+            kind_ = "Claude's per-second TST score" if "_claude" in hand[0].name.lower() else "hand TST score"
+            log.append(f"  {cage} {mouse}: {kind_} {hand[0].name} is used; the automatic one is not written")
             continue
         copy_if_changed(mat, adir / f"ManualScoringResults_{stem}_AUTO.mat", apply, log, "TST automatic, first 180 s")
     if examples and apply and vids:
@@ -412,8 +413,15 @@ def tst_hand_step(day: int, apply: bool, log: list, make_copies: bool):
     if sdir.exists():
         n_v = len(list(sdir.glob("*_first180s.mp4")))
         mdir = T / "opioidaddiction-matlab" / "current_cohort_workflow" / "matlab"
-        log.append(f"  TST by hand: {n_v} copy(ies), {len(outs)} scored. To score at real time (no key = Non-moving): in "
-                   f"MATLAB cd('{mdir.as_posix()}'); manual_scoring_video_multibehavior_speed('{sdir.as_posix()}', 1)")
+        dd_ = P / "assays" / f"day{day}"                 # 2026-11-29: Claude's per-second score filed -> say so
+        n_cl = sum(1 for f in (dd_.glob("*/*/ManualScoringResults*.mat") if dd_.exists() else [])
+                   if "tst" in f.name.lower() and "_claude" in f.name.lower())
+        if n_cl:
+            log.append(f"  TST: Claude's per-second score filed for {n_cl} mice (tools/tst_claude_score.py; the table "
+                       f"and Step 02 use it) - the {n_v} first-180-s copies are not needed for hand scoring")
+        else:
+            log.append(f"  TST by hand: {n_v} copy(ies), {len(outs)} scored. To score at real time (no key = Non-moving): "
+                       f"in MATLAB cd('{mdir.as_posix()}'); manual_scoring_video_multibehavior_speed('{sdir.as_posix()}', 1)")
 
 
 def table(day: int):
@@ -497,7 +505,11 @@ def main(argv=None) -> int:
     mice = known_mice(P)
     srcs = [Path(s) for s in a.src] if a.src else default_src()
     log = []
-    print(f"=== ASSAYS day {a.day} (TST first 180 s automatic, HOT first 30 s by hand) ===")
+    dd_ = P / "assays" / f"day{a.day}"                     # 2026-11-29: say which TST score the day has
+    cl_ = any("tst" in f.name.lower() and "_claude" in f.name.lower()
+              for f in (dd_.glob("*/*/ManualScoringResults*.mat") if dd_.exists() else []))
+    print(f"=== ASSAYS day {a.day} (TST first 180 s " + ("Claude's per-second score" if cl_ else "automatic") +
+          ", HOT first 30 s by hand) ===")
     arrange(a.day, srcs, mice, a.apply, log)
     duplicate_check(a.day, a.apply, log)
     if not a.no_tst:

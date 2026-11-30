@@ -419,10 +419,12 @@ def assays_slide(prs, blank, N, foot):
                 f"The original Step 02 reads them from assays\\day{N}\\<cage>\\<mouse>\\ (TI: *_immersion_day{N}.csv, "
                 f"cell B1" + (" · TST: ManualScoringResults_*TST*_AUTO.mat, or the newest _CLAUDE / hand score · HOT: "
                               "ManualScoringResults_*HOT*_first30s.mat) · "
-                              f"TST examples: analysis\\tst\\day{N}\\examples\\" if tst_day else ")") +
+                              + (f"TST: Claude's per-second labels in analysis\\tst\\day{N}\\claude_score\\ (the "
+                                 f"sheets in examples\\ show the automatic scorer)" if _tst_claude(N) else
+                                 f"TST examples: analysis\\tst\\day{N}\\examples\\") if tst_day else ")") +
                 f" · table: analysis\\days\\day{N}\\assays_day{N}.csv" + (" · yellow TST = the camera moved during that "
                 "video (moved frames aligned before scoring), or >= 1 % 'not mouse' that Claude checked "
-                "(analysis\\tst\\tst_checks.csv); red = not checked yet, or checked: NOT reliable" + (" (Step 02 has this automatic TST too until it is replaced)" if _tst_unreliable(N) else "") if tst_day else "") + (" · yellow Straub = your hand score (" + ("all frames today, your rule" if _vrule(ST) else "over the counting frames")
+                "(analysis\\tst\\tst_checks.csv); red = not checked yet, or checked: NOT reliable" + (" (Step 02 has this automatic TST too until it is replaced)" if _tst_unreliable(N) else "") if tst_day and not _tst_claude(N) else "") + (" · yellow Straub = your hand score (" + ("all frames today, your rule" if _vrule(ST) else "over the counting frames")
                                     + ")" if ST is not None and "straub_final_source" in ST.columns and
                                     ST.straub_final_source.astype(str).str.startswith("hand").any()
                                     else "") + (f" · Straub: analysis\\days\\day{N}\\straub_day{N}.csv, frames + traces in "
