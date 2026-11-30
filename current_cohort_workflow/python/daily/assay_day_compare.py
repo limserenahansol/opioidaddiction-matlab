@@ -200,6 +200,9 @@ def panel(ax, D, meas, days, first):
         if rv:
             notes.append("day " + ", ".join(map(str, rv)) + ": tail on the floor + rearing / grooming = no Straub")
             notes.append("(Straub time / all time, your rule 11-29)")
+            if [d for d in dd if d not in rv]:                    # 2026-11-29 (day-16 check)
+                notes.append("not the same measure: day " + ", ".join(map(str, [d for d in dd if d not in rv])) +
+                             " = % of counted frames")
         if [d for d in rd if d not in rv]:
             notes.append("day " + ", ".join(map(str, [d for d in rd if d not in rv])) +
                          ": tail on the floor = no Straub (your rule 11-29)")

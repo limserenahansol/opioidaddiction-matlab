@@ -171,6 +171,11 @@ def prepare(D: pd.DataFrame, cohort: str) -> pd.DataFrame:
                          ["Active", "Passive", "Passive yoked"], "")
     D["ti"] = pd.to_numeric(D.Immersion_Latency_s, errors="coerce")
     D["tst"] = pd.to_numeric(D.TST_Pct_Non_moving, errors="coerce")
+    bad = unreliable_tst_keys()                     # 2026-11-29 (day-16 check): never use a TST marked NOT reliable
+    if bad and "cohort" in D.columns:
+        out_ = (D.cohort == "current").to_numpy() & np.array([(str(k), int(d)) in bad for k, d in zip(D.mouse_key, D.day)],
+                                                            dtype=bool)
+        D.loc[out_, "tst"] = np.nan
     D["hot"] = pd.to_numeric(D.HOT_Pct_Non_moving, errors="coerce")
     D["straub"] = 100 - pd.to_numeric(D.STRAUB_Pct_Non_moving, errors="coerce")
     cov_ok = pd.to_numeric(D.pupil_coverage, errors="coerce") > 0.5
@@ -194,6 +199,33 @@ def previous_notes(D: pd.DataFrame) -> pd.DataFrame:
             m = (D.mouse_key == r.mouse_key) & (D.day == int(r.day))
             D.loc[m, "x_source"] = D.loc[m, "x_source"].astype(str) + " | note: " + str(r.note)
     return D
+
+
+def unreliable_tst_keys() -> set:
+    """{(mouse_key, day)} of the current cohort whose automatic TST is marked NOT reliable in analysis/tst/tst_checks.csv
+    (latest row per mouse-day) and not replaced by a hand / Claude score (assays_dayN.csv tst_source); 2026-11-29"""
+    P_ = Path(__file__).resolve().parents[1]
+    f = P_ / "analysis" / "tst" / "tst_checks.csv"
+    if not f.exists():
+        return set()
+    C = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("")
+    last = {}
+    for q in C.itertuples():
+        try:
+            last[(int(q.day), q.cage.strip(), q.mouse.strip())] = q.verdict.lower()
+        except ValueError:
+            continue
+    out = set()
+    for (d, c, m), v in last.items():
+        if "not reliable" in v or "needs a hand score" in v:
+            af = P_ / "analysis" / "days" / f"day{d}" / f"assays_day{d}.csv"
+            if af.exists():
+                A = pd.read_csv(af, dtype=str).fillna("")
+                g = A[(A.cage == c) & (A["mouse"] == m)]
+                if len(g) and "tst_source" in g and str(g.tst_source.iloc[0]) in ("hand", "claude"):
+                    continue
+            out.add((c[:4] + "_" + m, d))
+    return out
 
 
 def current_straub(D: pd.DataFrame) -> pd.DataFrame:
@@ -873,7 +905,10 @@ def main(argv=None) -> int:
         cohort_figure(D, R, "current", o, f"CURRENT cohort (days 1-{nd}) · PR vs tail immersion, TST, hot plate, Straub "
                       "tail and pupil · Active / Passive and natural reward / morphine apart",
                       "4 mice per group: 2 males (9669m, M) + 2 females (9670f, F) - cage = sex · pupil: the whole-eye "
-                      "mice 9669m black (Active) and 9670f black (Passive group) are left out, so 3 per group")
+                      "mice 9669m black (Active) and 9670f black (Passive group) are left out, so 3 per group" +
+                      ("" if not unreliable_tst_keys() else " · TST left out on day " + ", ".join(
+                          map(str, sorted({d for _, d in unreliable_tst_keys()}))) +
+                       " (automatic, NOT reliable - analysis/tst/tst_checks.csv)"))
         outs.append(o)
     if (D.cohort == "previous").any():
         o = DAYS_DIR / "pr_relationships_previous_cohort.png"

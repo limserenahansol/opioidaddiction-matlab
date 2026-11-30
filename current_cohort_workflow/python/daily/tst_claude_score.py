@@ -43,9 +43,11 @@ def build(day: int, seconds_csv: Path, apply: bool, log: list):
     beh_auto = np.asarray(A["scoreBehaviourTiming"]).ravel().astype(float)
     n = int(np.asarray(A["numFrames"]).ravel()[0])
     fr = float(np.asarray(A["frameRate"]).ravel()[0])
+    if "lagFramesApplied" not in A:
+        log.append(f"  !! {video}: the automatic file has no lagFramesApplied - score written without the key-press lag")
     lag = int(np.asarray(A.get("lagFramesApplied", [[0]])).ravel()[0])
     S = pd.read_csv(seconds_csv)
-    lab = dict(zip(S.s.astype(int), S.label.astype(str)))
+    lab = dict(zip(S.s.astype(int), S.label.astype(str).str.strip().str.lower()))   # 2026-11-29: case-insensitive
     beh = beh_auto[:n].copy()
     cnt = {"active": 0, "none": 0, "unclear": 0}
     for s in range(int(np.ceil(n / fr))):

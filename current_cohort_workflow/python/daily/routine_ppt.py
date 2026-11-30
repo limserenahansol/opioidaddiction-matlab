@@ -65,8 +65,8 @@ STATUS = {  # fill, text colour, label
 ORDER = ["open", "waiting", "fixed", "approved", "noted", "done"]
 # qc_issues category -> (problem, what was done, status). None as problem = use the issue's own title.
 CAT = {
-    "off_eye": ("Whole eye: when the eye closes, the mask lands on the spout / whiskers / fur",
-                "Needs your decision: count those frames as 'no eye'?", "open"),
+    "off_eye": ("Whole eye: frames where the mask left the eye centre (on the spout / whiskers / fur, or a smaller / "
+                "shifted mask on the eye)", "Needs your decision: keep those frames or count them as 'no eye'?", "open"),
     "off_eye_kept": ("Whole eye: when the eye closes, the mask lands on the spout / whiskers / fur",
                      "Your decision 11-18: keep those frames as they are (qc_decisions.csv)", "approved"),
     # 2026-11-26: generic; the slide shows the issue's own 'YOUR DECISION: ...' text when it has one
@@ -246,6 +246,27 @@ def _vrule(ST) -> bool:
     return bool(ST is not None and "straub_rule" in ST.columns and
                 ST.straub_rule.astype(str).str.contains("vertical body = no Straub").any())
 
+def _tst_unreliable(N) -> bool:
+    """2026-11-29 (day-16 check): the day's automatic TST is marked NOT reliable (analysis/tst/tst_checks.csv latest
+    row per mouse) and no hand / Claude score replaced it (assays_dayN.csv tst_source)"""
+    f = P / "analysis" / "tst" / "tst_checks.csv"
+    af = DAYS_DIR / f"day{N}" / f"assays_day{N}.csv"
+    if not f.exists() or not af.exists():
+        return False
+    C = pd.read_csv(f, dtype=str, encoding="utf-8-sig").fillna("")
+    last = {}
+    for q in C.itertuples():
+        if q.day.strip() == str(N):
+            last[(q.cage.strip(), q.mouse.strip())] = q.verdict.lower()
+    A = pd.read_csv(af, dtype=str).fillna("")
+    for (c, m), v in last.items():
+        g = A[(A.cage == c) & (A["mouse"] == m)]
+        if ("not reliable" in v or "needs a hand score" in v) and len(g) and \
+                str(g.get("tst_source", pd.Series([""])).iloc[0]) not in ("hand", "claude"):
+            return True
+    return False
+
+
 def assays_slide(prs, blank, N, foot):
     """Assays of day N (added 2026-11-18, TST/HP days 5, 10, 13, 16, 18; tail immersion every day from day 5):
     analysis\\days\\dayN\\assays_dayN.csv from assays_day.py. Green = present (TST: the tracked blob is the mouse),
@@ -275,10 +296,10 @@ def assays_slide(prs, blank, N, foot):
                   if ST is not None else ""))
     hot_cols = [c for c in A.columns if c.startswith("hot_pct_")]
     names = [c.replace("hot_pct_", "").replace("_", " ") for c in hot_cols]
-    st_head, st_w = (["Straub", "Straub source · check"], [1.1, 2.45]) if ST is not None else ([], [])
+    st_head, st_w = (["Straub", "Straub source · check"], [0.85, 1.7]) if ST is not None else ([], [])   # 2026-11-29
     header = ["Mouse", "TI (s)", "TST non-moving", "TST check"] + st_head + [f"HOT {n}" for n in names]
-    rest = 12.33 - 1.45 - 0.8 - 1.2 - 2.1 - sum(st_w)
-    widths = [1.45, 0.8, 1.2, 2.1] + st_w + [rest / max(1, len(hot_cols))] * len(hot_cols)
+    rest = 12.33 - 1.3 - 0.65 - 1.0 - 1.85 - sum(st_w)
+    widths = [1.3, 0.65, 1.0, 1.85] + st_w + [rest / max(1, len(hot_cols))] * len(hot_cols)
 
     def cell(txt, ok=True, warn=False):
         st = "red" if not ok else ("yellow" if warn else "green")
@@ -361,7 +382,7 @@ def assays_slide(prs, blank, N, foot):
             else:
                 ver = str(q.get("auto_version", "") or "auto")
                 if "vertical body = no Straub" in str(q.get("straub_rule", "") or ""):   # 2026-11-29 (later)
-                    chk_ = (f"auto {ver} · your rule: floor + rearing / grooming = no Straub" if sp == sp else "-")
+                    chk_ = (f"auto {ver} · your day-{N} rule (see above)" if sp == sp else "-")
                 elif str(q.get("straub_rule", "") or "").startswith("tail on the floor"):   # the user's day-16 floor rule
                     chk_ = (f"auto {ver} · tail on the floor = no Straub (your rule) · not counted: vertical {vt:.0f} %"
                             if sp == sp else "-")
@@ -390,8 +411,9 @@ def assays_slide(prs, blank, N, foot):
                               f"TST examples: analysis\\tst\\day{N}\\examples\\" if tst_day else ")") +
                 f" · table: analysis\\days\\day{N}\\assays_day{N}.csv" + (" · yellow TST = the camera moved during that "
                 "video (moved frames aligned before scoring), or >= 1 % 'not mouse' that Claude checked "
-                "(analysis\\tst\\tst_checks.csv); red = not checked yet" if tst_day else "") + (" · yellow Straub = your hand score (" + ("all frames today, your rule" if _vrule(ST) else "over the counting frames")
-                                    + ")" if ST is not None
+                "(analysis\\tst\\tst_checks.csv); red = not checked yet, or checked: NOT reliable" + (" (Step 02 has this automatic TST too until it is replaced)" if _tst_unreliable(N) else "") if tst_day else "") + (" · yellow Straub = your hand score (" + ("all frames today, your rule" if _vrule(ST) else "over the counting frames")
+                                    + ")" if ST is not None and "straub_final_source" in ST.columns and
+                                    ST.straub_final_source.astype(str).str.startswith("hand").any()
                                     else "") + (f" · Straub: analysis\\days\\day{N}\\straub_day{N}.csv, frames + traces in "
                                     f"analysis\\straub_auto\\day{N}\\ (vertical = rearing / grooming frames" +
                                     (": no Straub today, your rule)" if _vrule(ST) else ", not counted)")
@@ -762,9 +784,11 @@ def pr_compare(PRT, N, prev, with_new=True) -> str:
     mice = lambda k: f"{k} mouse" if k == 1 else f"{k} mice"
     txt = ""
     if len(both):
-        big = both.loc[(both.pr_RL_full - both.pr_RL_full_prev).abs().idxmax()]
+        dlt = (both.pr_RL_full - both.pr_RL_full_prev).abs()
+        bigs = both[dlt == dlt.max()]                     # 2026-11-29 (day-16 check): list ties, not only the first
         txt = (f"same {mice(len(both))}: PR median {both.pr_RL_full_prev.median():g} → {both.pr_RL_full.median():g} "
-               f"(biggest change {big.cage} {big.color} {big.pr_RL_full_prev:.0f} → {big.pr_RL_full:.0f})")
+               f"(biggest change{'s' if len(bigs) > 1 else ''} " + ", ".join(
+                   f"{b.cage} {b.color} {b.pr_RL_full_prev:.0f} → {b.pr_RL_full:.0f}" for b in bigs.itertuples()) + ")")
     if with_new and len(rep):
         txt += (("; " if txt else "") + f"{mice(len(rep))} with a passive replay on day {prev} (no own PR): "
                 f"day {N} median {rep.pr_RL_full.median():g}")
@@ -833,12 +857,12 @@ def build(days, out: Path, pupil_days=None):
     es_keys = QS.early_stops()
     n_es = int(sum(1 for r in S.itertuples() if (int(r.day), str(r.cage).lower(), str(r.mouse).lower()) in es_keys
                    and pd.isna(r.frames_minus_pulses)))
-    es_txt = f" · {n_es} start-aligned" if n_es else ""
+    es_txt = f" · {n_es} early stop" if n_es else ""
     cards = [(f"{n}", "sessions checked", f"days {days[0]}–{N}, 8 mice a day", NAVY),
              (f"{nr}", "red = needs a look", f"green {n - nr - ny} · yellow {ny} (known / fixed)", "B42318"),
              (f"{rew_ok}/{n}", "rewards Python = Saleae", "valve openings vs reward commands", "1E6B34"),
              (f"{feq}+{fneq + n_es}", "video frames = pulses",
-              f"+{fneq} fixed{es_txt} · {int((~has_vid).sum())} without video", "557A9E")]
+              f"+{fneq} fixed{es_txt} · {int((~has_vid).sum())} no video", "557A9E")]
     for k, (big, lab, sub, col) in enumerate(cards):
         MS.stat_card(s, 0.5 + k * 3.13, 1.45, 3.0, 1.1, big, lab, sub, col, f"Card {k + 1}")
         if len(str(big)) > 5:     # 2026-11-26 (review): '104/104' wrapped at 36 pt in the 1.5-in value box
@@ -892,7 +916,11 @@ def build(days, out: Path, pupil_days=None):
         b5 = TIt[TIt.day == TI.FIRST_TI_DAY].latency_s.dropna()
         lines.append([("Tail immersion: ", {"bold": True}),
                       (f"median {' · '.join(parts)} s ({int(tin.latency_s.notna().sum())} mice"
-                       + (f"; day {TI.FIRST_TI_DAY} {b5.median():.2f} s" if len(b5) and N > TI.FIRST_TI_DAY else "")
+                       + ((f"; day {TI.FIRST_TI_DAY}: " + " · ".join(           # 2026-11-29: group vs group
+                           f"{g_} group {TIt[(TIt.day == TI.FIRST_TI_DAY) & (TIt.group == g_)].latency_s.median():.2f}"
+                           for g_ in ("Active", "Passive")
+                           if TIt[(TIt.day == TI.FIRST_TI_DAY) & (TIt.group == g_)].latency_s.notna().any()) + " s")
+                          if len(b5) and N > TI.FIRST_TI_DAY else "")
                        + ")", {})])
     qn = Q[Q.day == N]
     lines.append([("QC today: ", {"bold": True}),
@@ -982,9 +1010,10 @@ def build(days, out: Path, pupil_days=None):
         cp = DAYS_DIR / f"assay_compare_days5-{N}.png"
         if cp.exists():
             block(f"assays: day 5 vs day {N}")
-            MS.image_slide(prs, cp, f"Assays · day 5 (baseline) vs day {N}: TST, hot plate, Straub tail",
+            MS.image_slide(prs, cp, f"Assays · day 5 (baseline) vs day {N}: TST, hot plate; Straub tail day 9 vs {N}",
                            "One line per mouse (Active group red, Passive group blue) · thick = group median · TST automatic, first "
-                           "3 min · hot plate your hand score, first 30 s · Straub from day 9 only (no day-5 baseline) · "
+                           "3 min" + (f" (day {N}: NOT reliable, provisional)" if _tst_unreliable(N) else "") +
+                           " · hot plate your hand score, first 30 s · Straub from day 9 only (no day-5 baseline) · "
                            f"numbers: analysis\\days\\assay_compare_days5-{N}.csv")
     # ---- 2e PR vs tail immersion, TST, hot plate, Straub tail and pupil, both cohorts (added 2026-11-23, user:
     # "relationship comparison PR vs TI , PR vs TST , PR vs HOT , PR vs Straub ,PR vs Pupil ... please do this for

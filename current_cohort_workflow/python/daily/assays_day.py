@@ -448,21 +448,27 @@ def table(day: int):
                 S = sio.loadmat(used, squeeze_me=True)
                 sc = np.asarray(S["score"]).ravel()
                 n = int(np.asarray(S.get("numFrames", len(sc))).ravel()[0])
-                r["tst_pct_nonmoving"] = round(100 * float(np.mean(sc[:n] == 0)), 2)
+                r["tst_pct_nonmoving"] = round(100 * float(np.mean(sc[:n] == 0)), 3)   # 2026-11-29: 3 decimals (no double rounding)
                 stem = used.stem.replace("ManualScoringResults_", "").replace("_AUTO", "")
                 js = P / "analysis" / "tst" / f"day{day}" / stem / f"{stem}_lock.json"
                 if js.exists() and used not in hand:
                     info = json.loads(js.read_text(encoding="utf-8"))
                     r["tst_run"] = info.get("chosen")
                     r["tst_not_mouse_pct"] = info.get("mouse_qc", {}).get("not_mouse_pct")
-            hot = [f for f in adir.glob("ManualScoringResults*hot*.mat")] if adir.exists() else []
+            hot = sorted(adir.glob("ManualScoringResults*hot*.mat")) if adir.exists() else []   # 2026-11-29: sorted
             r["hot_file"] = hot[0].name if hot else ""
+            if len(hot) > 1:                          # 2026-11-29 (day-16 check): never pick one silently
+                r["hot_note"] = f"{len(hot)} HOT scores for this mouse-day - which to use is asked"
+                flag_open_issue(day, cage, mouse, f"{cage} {mouse} day {day}: {len(hot)} HOT scores - which one?",
+                                f"{len(hot)} HOT hand scores for one mouse-day; the daily table keeps the first by name "
+                                "and Step 02 reads the newest file - please say which one to use",
+                                "; ".join(f.name for f in hot), True, [])
             if hot:
                 S = sio.loadmat(hot[0], squeeze_me=True)
                 sc = np.asarray(S["score"]).ravel()
                 names = [str(x) for x in np.atleast_1d(S["behaviorNames"])]
                 for i, nm in enumerate(names):
-                    r[f"hot_pct_{nm.replace(' ', '_')}"] = round(100 * float(np.mean(sc == i)), 2)
+                    r[f"hot_pct_{nm.replace(' ', '_')}"] = round(100 * float(np.mean(sc == i)), 3)   # 2026-11-29: 3 decimals
                 r["hot_seconds"] = round(len(sc) / float(S.get("frameRate", 30.0)), 2)
             r["tail_immersion_s"] = tail.get((cage, mouse), "")
             rows.append(r)

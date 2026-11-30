@@ -41,6 +41,8 @@ C  ANALYSIS
  C5b straub final  (2026-11-29) the FINAL Straub % = the value the day rule (straub_video/final_rule_by_day.csv)
                gives from the v9.1 frames; a hand score = its % (all frames on a vertical-body-rule day); WARN
                when it cannot be checked
+ C7 assay values (2026-11-29) HOT % Non-moving and TST % non-moving of assays_dayN.csv = recomputed from the score
+               file the table names (hot_file / tst_file, first numFrames frames, code 0)
  C6 step02     Step 02 rows = video frames (camera pulses without video); isPassive = the log's paradigm; a day in
                tools/step02_window_days.csv (day 13 = 20 min, user 2026-11-26): rows = camera pulses of the first N s
                and the window marker names the whole table (= all video frames)
@@ -78,7 +80,7 @@ HOME = Path.home()
 MICE = [(c, m) for c in ("9669m", "9670f") for m in ("black", "green1", "green2", "white")]
 ORDER = ["A1 present", "A2 names", "A3 log", "A4 video", "A5 saleae", "A6 copy", "A7 unique", "A8 assays",
          "B1 sync", "B2 alignment", "B3 pupil", "B4 verdict", "B5 table",
-         "C1 PR", "C2 passive", "C3 rewards", "C4 TI", "C5 straub", "C5b straub final", "C6 step02"]
+         "C1 PR", "C2 passive", "C3 rewards", "C4 TI", "C5 straub", "C5b straub final", "C6 step02", "C7 assay values"]
 RANK = {"FAIL": 3, "WARN": 2, "PASS": 1, "INFO": 0}
 # the pupil check's rule (pupil_check_examples.py); checked against its source at start
 JUMP_POS, JUMP_SIZE, WIN, ODD_HI, ODD_LO = 0.5, 0.30, 61, 1.5, 0.5
@@ -400,6 +402,8 @@ def evaluate_day(day: int, X: Ctx) -> list:
     PT = pd.read_csv(ptf, dtype=str, encoding="utf-8-sig").fillna("") if ptf else pd.DataFrame()
     tif = newest("ti_table_days*.csv", P / "analysis" / "days", day)
     TT = pd.read_csv(tif, dtype=str, encoding="utf-8-sig").fillna("") if tif else pd.DataFrame()
+    asf = P / "analysis" / "days" / f"day{day}" / f"assays_day{day}.csv"      # 2026-11-29: C7
+    AS7 = pd.read_csv(asf, dtype=str, encoding="utf-8-sig").fillna("") if asf.exists() else pd.DataFrame()
     stf = P / "analysis" / "days" / f"day{day}" / f"straub_day{day}.csv"
     ST = pd.read_csv(stf, dtype=str, encoding="utf-8-sig").fillna("") if stf.exists() else pd.DataFrame()
     in_step02 = any(k[0] == day for k in X.inv)
@@ -854,6 +858,27 @@ def evaluate_day(day: int, X: Ctx) -> list:
                 else:
                     add("C5b straub final", cage, mouse, "WARN" if fl_r else "INFO",
                         f"cannot check the final value: {fr[0].name} has no 'state' column")
+        # C7 (2026-11-29, day-16 check): HOT / TST % of the daily table = recomputed from the score file it names
+        a7 = AS7[(AS7.cage == cage) & (AS7["mouse"] == mouse)] if len(AS7) else AS7
+        if len(a7):
+            import scipy.io as sio_
+            q7 = a7.iloc[-1]
+            for kind, fcol, vcol in (("HOT", "hot_file", "hot_pct_Non-moving"), ("TST", "tst_file", "tst_pct_nonmoving")):
+                fn, tv7 = str(q7.get(fcol, "") or ""), num(q7.get(vcol))
+                if not fn:
+                    continue
+                fp = P / "assays" / f"day{day}" / cage / mouse / fn
+                try:
+                    S7 = sio_.loadmat(fp, squeeze_me=True)
+                    sc7 = np.asarray(S7["score"]).ravel()
+                    n7 = int(np.asarray(S7.get("numFrames", len(sc7))).ravel()[0])
+                    mine7 = 100 * float(np.mean(sc7[:n7] == 0))
+                except Exception as e7:                      # noqa: BLE001 - report, do not stop
+                    add("C7 assay values", cage, mouse, "FAIL", f"{kind}: {fn} could not be read ({e7})")
+                    continue
+                ok7 = tv7 is not None and abs(mine7 - tv7) <= 0.01
+                add("C7 assay values", cage, mouse, "PASS" if ok7 else "FAIL",
+                    f"{kind} non-moving {mine7:.3f} % from {fn} vs table {tv7}")
     return rows
 
 

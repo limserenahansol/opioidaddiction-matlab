@@ -228,6 +228,10 @@ def panel(ax, D, key, title, ylabel, note, yr, first):
     if key == "straub_pct":                                # 2026-11-29: the user's per-day floor rule
         extra += [f"day {d}: tail on floor + rearing / grooming = no Straub" + chr(10) + "(Straub time / all time)"
                   if d in vertical_rule_days() else f"day {d}: tail on floor = no Straub" for d in dd if d in floor_rule_days()]
+        if vertical_rule_days() & set(dd) and set(dd) - vertical_rule_days():   # 2026-11-29 (day-16 check)
+            extra += ["not the same measure: day " + ", ".join(map(str, sorted(set(dd) - vertical_rule_days()))) +
+                      " = % of counted frames, day " + ", ".join(map(str, sorted(vertical_rule_days() & set(dd)))) +
+                      " = % of all time"]
     if key == "tst_nonmoving_pct":                         # 2026-11-29: automatic TST judged not reliable
         extra += [f"day {d} = automatic, NOT reliable (being re-scored)" for d in dd if d in unreliable_tst_days()]
         extra += [f"day {d} = Claude's per-second score (your examples: swing = non-moving)" for d in dd
