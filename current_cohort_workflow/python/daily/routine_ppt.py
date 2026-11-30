@@ -279,7 +279,7 @@ def _tst_text(N) -> str:
                                     ("auto", "automatic")) if m[k]]
     if len(parts) == 1:
         return parts[0][1]
-    return " + ".join(f"{t} ({k} mice)" for k, t in parts) if parts else "automatic"
+    return " + ".join(f"{t} ({k} {'mouse' if k == 1 else 'mice'})" for k, t in parts) if parts else "automatic"
 
 
 def _tst_where(N) -> str:

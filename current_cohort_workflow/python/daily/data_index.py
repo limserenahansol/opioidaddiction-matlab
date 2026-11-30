@@ -58,6 +58,7 @@ COLS = ["day", "cage", "mouse", "session", "kind", "path", "rows", "bytes", "mod
 DAY_RE = re.compile(r"^day(\d+)$")
 NAME_RE = re.compile(r"^(\d+[mf])(black|white|green\d)", re.I)
 SKIP = ("_superseded", "_tests_and_aborted")
+BACKUP_RE = re.compile(r"_before_\d{8}")       # 2026-11-30 (5th check): '<name>_before_<date>_<why>' = a backup
 MASTER = ("master_day_level", "session_metrics", "trials", "licks_long", "rewards_long", "per_minute",
           "peri_reward_psth")
 EXPECT = ("task_log", "saleae_csv", "sync_events", "sync_frames", "session_check", "step02_input",
@@ -87,6 +88,8 @@ class Index:
     def add(self, f: Path, kind, day="", cage="", mouse="", session="", final="", note=""):
         if any(s in part for part in f.relative_to(self.p).parts for s in SKIP):
             return
+        if final == "" and BACKUP_RE.search(f.name):        # 2026-11-30 (5th check): a backup is never the one to use
+            final, note = "no", (note + " - " if note else "") + "backup (kept, not the one to use)"
         st = f.stat()
         self.rows.append(dict(day=day, cage=cage, mouse=mouse, session=session, kind=kind,
                               path=f.relative_to(self.p).as_posix(),
@@ -354,8 +357,9 @@ def build(project: Path) -> pd.DataFrame:
                     note = "hand TST score"
                 if g.parent != f:                                       # 2026-11-30 (4th check)
                     note += " - not used: in a sub-folder (the daily table reads only the mouse folder)"
-                elif fin == "no" and "_auto" not in low and used_ is not None:
-                    note += f" - not used: the daily table uses {used_.name} (2 scores: asked in qc_open_issues.csv)"
+                elif fin == "no" and used_ is not None and not ("_auto" in low and hand_):   # 5th check: also 2 _AUTO
+                    note += (f" - not used: the daily table uses {used_.name} ({len(hand_ or tst_)} scores: asked in "
+                             "qc_open_issues.csv)")
             elif low.startswith("manualscoringresults") and "hot" in low:
                 kind = "hot_score_step02"
             elif "immer" in low:
@@ -399,8 +403,8 @@ def build(project: Path) -> pd.DataFrame:
                                                        "this mouse-day)" if oth_ else ""))
         for g in sorted((d / "claude_score").glob("*.csv")) if (d / "claude_score").is_dir() else []:   # 2026-11-29
             bk_ = "_before_" in g.stem                  # 2026-11-30 (4th check): a backup is kept, not used
-            if g.stem.endswith("_seconds"):
-                (cage, mouse), _ = from_name(g.stem[: -len("_seconds")])
+            if g.stem.endswith("_seconds") or "_seconds_before_" in g.stem:     # 5th check: its backups too
+                (cage, mouse), _ = from_name(g.stem.split("_seconds")[0])
                 X.add(g, "tst_claude_seconds", n, cage, mouse, sname(n, cage, mouse), "no" if bk_ else "yes",
                       "Claude's per-second TST labels (active / none), first 180 s = the source of the _CLAUDE.mat")
             else:

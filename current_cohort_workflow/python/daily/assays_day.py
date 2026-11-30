@@ -383,31 +383,33 @@ def hot_step(day: int, apply: bool, log: list):
 def tst_mix(day: int) -> dict:
     """2026-11-30 (4th check): {(cage, mouse): 'claude' | 'hand' | 'automatic'} = the TST score the daily table uses for
     each mouse of day N (the rule of table(): the first non-auto ManualScoringResults*tst*.mat, else the _AUTO)"""
-    dd = P / "assays" / f"day{day}"
     out = {}
-    for c in (sorted(x for x in dd.iterdir() if x.is_dir()) if dd.exists() else []):
-        for adir in sorted(x for x in c.iterdir() if x.is_dir()):
-            tst = sorted(adir.glob("ManualScoringResults*tst*.mat"))
+    for cage, ms in sorted(known_mice(P).items()):        # 5th check: the cohort's mice only, as table()
+        for mouse in sorted(ms):
+            adir = P / "assays" / f"day{day}" / cage / mouse
+            tst = sorted(adir.glob("ManualScoringResults*tst*.mat")) if adir.exists() else []
             hand = [f for f in tst if "_auto" not in f.name.lower()]
             used = (hand or tst or [None])[0]
             if used is not None:
-                out[(c.name, adir.name)] = ("claude" if "_claude" in used.name.lower() else
-                                            "hand" if used in hand else "automatic")
+                out[(cage, mouse)] = ("claude" if "_claude" in used.name.lower() else
+                                      "hand" if used in hand else "automatic")
     return out
 
 
 def tst_mix_text(day: int, n_mice: int) -> str:
     """2026-11-30: 'automatic' / "Claude's per-second score" / 'hand score' for day N, with the counts on a mixed day"""
     m = list(tst_mix(day).values())
-    kc, kh = m.count("claude"), m.count("hand")
+    kc, kh, ka = m.count("claude"), m.count("hand"), m.count("automatic")
+    nn = n_mice - kc - kh - ka                         # 5th check: mice without any TST score are not 'automatic'
     if not kc and not kh:
-        return "automatic"
+        return "automatic" + (f" ({nn} of {n_mice} mice without a TST score yet)" if nn and ka else "")
     if kc == n_mice:
         return "Claude's per-second score"
     if kh == n_mice:
         return "hand score"
-    parts = ([f"Claude's per-second score for {kc}"] if kc else []) + ([f"a hand score for {kh}"] if kh else [])
-    return " and ".join(parts) + f" of {n_mice} mice" + (", automatic for the rest" if kc + kh < n_mice else "")
+    parts = ([f"Claude's per-second score for {kc}"] if kc else []) + ([f"a hand score for {kh}"] if kh else []) + \
+        ([f"automatic for {ka}"] if ka else [])
+    return ", ".join(parts) + f" of {n_mice} mice" + (f" ({nn} without a TST score yet)" if nn else "")
 
 
 def tst_hand_step(day: int, apply: bool, log: list, make_copies: bool):
