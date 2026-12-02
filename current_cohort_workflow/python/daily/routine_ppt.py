@@ -461,7 +461,9 @@ def assays_slide(prs, blank, N, foot):
             v = num(r.get(hc))
             row.append(cell(f"{v:.1f} %" if hot_ok and v == v else ("missing" if not hot_ok else "-"), hot_ok))
         rows.append(row)
-    table(s, 0.5, 1.45, widths, header, rows, "Assays table", size=10, head_size=10)
+    # 2026-12-01 (day 18): 8 mice with 2-line Straub cells ran into the note below -> 9 pt for a full Straub table
+    fs = 9 if (ST is not None and len(rows) >= 8) else 10
+    table(s, 0.5, 1.45, widths, header, rows, "Assays table", size=fs, head_size=fs)
     st_moved = sorted({d for (c_, m_, k_), d in moved.items() if k_ == "Straub"})
     if st_moved:                                        # 2026-11-29 (fix check): the day-15 Straub = the day-16 data
         MS.add_text(s, 0.5, 5.75, 12.3, 0.4, "Straub videos filmed today were filed as day " +
