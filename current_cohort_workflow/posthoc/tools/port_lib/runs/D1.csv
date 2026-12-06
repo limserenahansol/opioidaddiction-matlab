@@ -1,0 +1,3 @@
+order,id,function,subfolder,extra_path,depends_on,minutes,status,outputs
+11,S07a_modules,analyze_modules_5_to_11_new,step07_advanced,,S07_dec2 (reads work_run\S_D_cache.mat; P09-masked cache),4.7,ok (P09 mask 2026-12-01),work_run\figs\modules_5_to_11 (85 files; stats\features_day_level.csv 127 rows x 62 cols = input of the Python decoders / EFA; 20 Passive day 6-10 rows x 11 lick/bout cols NaN)
+12,S07_advanced,analyze_advanced_pipeline,step07_advanced,,S07_dec2 (reads work_run\S_D_cache.mat; P09-masked cache),5.3,ok (P09 mask 2026-12-01),work_run\figs\advanced_pipeline (112 files: 85 png + 26 csv in stats\ + task5_1_LME_interpretation.txt; 2 pre-P09 PASSIVE lick-bout png moved to task_10_pupil\event_locked\_superseded_before_P09_20261201)

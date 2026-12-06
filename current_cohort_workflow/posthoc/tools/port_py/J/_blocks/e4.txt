@@ -1,0 +1,151 @@
+def e4(man, out: Path, res: dict, M=None):
+    """PORT J (previous cohort): the per-frame hot-plate HAND scores (ManualScoringResults_<mouse>hot.mat, 68 videos,
+    days 5 / 10 / 13 / 16 / 18) are on the other PC (<DRIVE_H>:\\addiction_dec29\\dayN\\hot\\output); on this PC there are only
+    their per-class frame counts and bout (onset) counts (auto_scoring_work\\inventory_hp_tst.csv, made from those
+    .mat files) and the Step 02 HOT_Pct_* columns. The two local ManualScoringResults_*hot.mat files are AUTO-scorer
+    outputs (fields 'probabilities', 'model'), not hand scores. So the core of E4 - first-response LATENCIES - cannot
+    be computed. Done instead with the same split: REFLEXIVE = flinching, AFFECTIVE = licking + hindlimb licking +
+    rearing (user 11-19), as % of the scored frames and as onset counts (bouts), next to tail immersion (TI) of the
+    same day. Class order (scorer behaviorNames, checked in the 2 local files): 0 Non-moving, 1 Licking, 2 Rearing,
+    3 Flinching, 4 Hindlimb Licking, 5 Jump. % and onsets = the WHOLE scored video (900-1318 frames at 30 fps, not cut
+    to 30 s: the inventory has no per-frame data)."""
+    d = out / "E4_hp_latency"
+    d.mkdir(parents=True, exist_ok=True)
+    inv = pd.read_csv(PJ.HP_INV)
+    h = inv[inv.assay == "hot"].copy()
+    fix = h.mouse.eq("_") & h.video.str.contains("0911whithe", case=False)
+    h.loc[fix, "mouse"] = "0911_white"                         # file name typo '0911whithe' (day 10)
+    names = {0: "Non-moving", 1: "Licking", 2: "Rearing", 3: "Flinching", 4: "Hindlimb_Licking", 5: "Jump"}
+    rows = []
+    for r in h.itertuples():
+        n = float(r.score_len)
+        row = dict(day=int(r.day), phase=phase_of(r.day), mouse_id=r.mouse, group=man.loc[r.mouse, "group"],
+                   video=r.video, fps=float(r.fps), score_len=int(r.score_len), seconds=round(n / float(r.fps), 2),
+                   latency_reflexive_flinch_s=np.nan, latency_affective_s=np.nan,
+                   latency_note="not available: per-frame hand scores not on this PC")
+        for k, nm in names.items():
+            row[f"pct_{nm}"] = round(100 * float(getattr(r, f"n_{k}")) / n, 2)
+            row[f"onsets_{nm}"] = int(getattr(r, f"bouts_{k}"))
+        row["pct_affective"] = round(row["pct_Licking"] + row["pct_Rearing"] + row["pct_Hindlimb_Licking"], 2)
+        row["pct_reflexive_flinch"] = row["pct_Flinching"]
+        row["n_flinch_onsets"] = row["onsets_Flinching"]
+        row["n_affective_onsets_sum"] = row["onsets_Licking"] + row["onsets_Rearing"] + row["onsets_Hindlimb_Licking"]
+        rows.append(row)
+    H = pd.DataFrame(rows)
+    dup = int(H.duplicated(["day", "mouse_id"]).sum())
+    # TI and the Step 02 HOT % of the same day (check the inventory against Step 02)
+    FS = pd.read_csv(PJ.DATA / "frame_session_summary.csv").rename(columns={"mouse": "mouse_id"})
+    H = H.merge(FS[["mouse_id", "day", "TI_table", "HOT_Pct_Non_moving", "HOT_Pct_Licking", "HOT_Pct_Flinching",
+                    "HOT_Pct_Rearing", "HOT_Pct_HindlimbLicking", "HOT_TotalFrames"]]
+                .rename(columns={"TI_table": "tail_immersion_s"}), on=["mouse_id", "day"], how="left")
+    agree = {}
+    for a_, b_ in (("pct_Non-moving", "HOT_Pct_Non_moving"), ("pct_Licking", "HOT_Pct_Licking"),
+                   ("pct_Flinching", "HOT_Pct_Flinching"), ("pct_Rearing", "HOT_Pct_Rearing"),
+                   ("pct_Hindlimb_Licking", "HOT_Pct_HindlimbLicking")):
+        ok = H[a_].notna() & H[b_].notna()
+        agree[a_] = dict(n=int(ok.sum()), max_abs_diff_pct=float((H.loc[ok, a_] - H.loc[ok, b_]).abs().max()))
+    base = H[H.day == 5].set_index("mouse_id")
+    for c in ("pct_reflexive_flinch", "pct_affective", "n_flinch_onsets", "n_affective_onsets_sum", "tail_immersion_s"):
+        H[f"{c}_minus_day5"] = H[c] - H.mouse_id.map(base[c])
+    H.to_csv(d / "E4_hp_partial_days5-10-13-16-18.csv", index=False)
+    per_day = []
+    for day, z in H.groupby("day"):
+        row = dict(day=int(day), phase=phase_of(day), n=len(z))
+        for c in ("pct_reflexive_flinch", "pct_affective", "n_flinch_onsets", "n_affective_onsets_sum"):
+            rr = spearman(z[c], z.tail_immersion_s)
+            row[f"rho_{c}_vs_TI"], row[f"p_{c}_vs_TI"] = rr[0], rr[1]
+        rra = spearman(z.pct_reflexive_flinch, z.pct_affective)
+        row["rho_flinch_vs_affective_pct"], row["p_flinch_vs_affective_pct"] = rra[0], rra[1]
+        row["no_flinch"] = int((z.n_flinch_onsets == 0).sum())
+        row["no_affective"] = int((z.n_affective_onsets_sum == 0).sum())
+        for c in ("pct_reflexive_flinch", "pct_affective", "n_flinch_onsets", "n_affective_onsets_sum", "tail_immersion_s"):
+            a, b = z[z.group == "Active"][c], z[z.group == "Passive"][c]
+            p, auc, na, nb = mw_exact(a, b)
+            row[f"{c}_median_A"], row[f"{c}_median_P"], row[f"{c}_p_MW"] = a.median(), b.median(), p
+            row[f"{c}_nA"], row[f"{c}_nP"] = na, nb
+            if day != 5:
+                for g, zz in (("A", z[z.group == "Active"]), ("P", z[z.group == "Passive"])):
+                    pd_, n_ = signrank_exact(zz[f"{c}_minus_day5"])
+                    row[f"{c}_minus_day5_median_{g}"] = zz[f"{c}_minus_day5"].median()
+                    row[f"{c}_minus_day5_p_signrank_{g}"] = pd_
+        per_day.append(row)
+    PD = pd.DataFrame(per_day)
+    PD.to_csv(d / "E4_per_day_summary.csv", index=False)
+    res["E4"] = dict(n=len(H), duplicates=dup, files_per_day={int(k): int(v) for k, v in H.groupby("day").size().items()},
+                     latency="NOT AVAILABLE (per-frame hand scores not on this PC)",
+                     inventory_vs_step02=agree,
+                     score_len_range=[int(H.score_len.min()), int(H.score_len.max())],
+                     long_videos=H[H.score_len > 960][["day", "mouse_id", "score_len"]].to_dict("records"),
+                     per_day=PD[["day", "n", "rho_pct_reflexive_flinch_vs_TI", "p_pct_reflexive_flinch_vs_TI",
+                                 "rho_pct_affective_vs_TI", "p_pct_affective_vs_TI", "rho_n_flinch_onsets_vs_TI",
+                                 "rho_flinch_vs_affective_pct", "no_flinch", "no_affective",
+                                 "pct_reflexive_flinch_median_A", "pct_reflexive_flinch_median_P",
+                                 "pct_affective_median_A", "pct_affective_median_P", "pct_affective_p_MW",
+                                 "tail_immersion_s_median_A", "tail_immersion_s_median_P", "tail_immersion_s_p_MW"]]
+                     .round(3).to_dict("records"))
+    fig, axs = plt.subplots(2, 5, figsize=(19, 7.6))
+    for j, (day, z) in enumerate(H.groupby("day")):
+        for ax, col, ttl in ((axs[0, j], "pct_reflexive_flinch", "REFLEXIVE: % frames flinching"),
+                             (axs[1, j], "pct_affective", "AFFECTIVE: % licking / hindlimb lick / rear")):
+            for r in z.itertuples():
+                ax.scatter(r.tail_immersion_s, getattr(r, col), color=GCOL[r.group], marker=GMRK[r.group], s=40)
+            rho = spearman(z[col], z.tail_immersion_s)
+            ax.set_title(f"day {day} {ttl}\nrho vs TI {fnum(rho[0])} (p {fp(rho[1])}, n {rho[2]})", fontsize=8.5)
+            ax.set_xlabel("tail immersion (s)", fontsize=8)
+            if j == 0:
+                ax.set_ylabel("% of the scored video (hand score)", fontsize=8)
+    for g in ("Active", "Passive"):
+        axs[0, 0].scatter([], [], color=GCOL[g], marker=GMRK[g], label=GLAB[g])
+    axs[0, 0].legend(fontsize=7, loc="upper left")
+    fig.suptitle("E4 (previous cohort, PARTIAL): no latencies (per-frame hand scores not on this PC) - % of frames per "
+                 "class from the hand-score inventory vs tail immersion", fontsize=10)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    save(fig, d / "E4_hp_partial_vs_ti_by_day.png")
+    fig, axs = plt.subplots(1, 3, figsize=(15, 4.4))
+    for ax, col, ttl in ((axs[0], "pct_reflexive_flinch", "% flinching (reflexive)"),
+                         (axs[1], "pct_affective", "% affective"), (axs[2], "tail_immersion_s", "tail immersion (s)")):
+        for m, g in H.groupby("mouse_id"):
+            g = g.sort_values("day")
+            gr = man.loc[m, "group"]
+            ax.plot(g.day, g[col], "-", marker=GMRK[gr], color=GCOL[gr], alpha=0.75, lw=1, ms=5)
+        ax.set_xticks([5, 10, 13, 16, 18])
+        ax.set_xlabel("day (5 Baseline, 10 Yoked, 13 EA, 16 WD, 18 RE)")
+        ax.set_title(f"E4 partial  {ttl}", fontsize=10)
+    for g in ("Active", "Passive"):
+        axs[0].plot([], [], marker=GMRK[g], color=GCOL[g], label=GLAB[g])
+    axs[0].legend(fontsize=8)
+    fig.tight_layout()
+    save(fig, d / "E4_partial_over_days.png")
+    ag = "; ".join(f"{k} 최대 차 {v['max_abs_diff_pct']:.2f} %p (n {v['n']})" for k, v in agree.items())
+    lines = [
+        "## 무엇 (부분 실행)",
+        "- 새 코호트 E4 = hot plate 첫 반응 **지연** 을 REFLEXIVE (첫 flinch) 와 AFFECTIVE (첫 licking / hindlimb licking / "
+        "rearing) 로 나누고 같은 날 TI 와 비교 (아이디어 L05).",
+        "- **이 PC 에는 이전 코호트의 프레임별 손 점수 (.mat, 68개) 가 없어서 지연은 계산할 수 없습니다** (다른 PC 의 "
+        "`<DRIVE_H>:\\addiction_dec29\\dayN\\hot\\output\\ManualScoringResults_<mouse>hot.mat`). 여기 있는 두 .mat 은 자동 점수 결과입니다.",
+        "- 대신 같은 나눔으로: 손 점수 inventory (`auto_scoring_work\\inventory_hp_tst.csv`, 그 .mat 들에서 만든 class 별 프레임 수와 "
+        "bout (onset) 수) 의 flinch % / affective % / onset 수를 같은 날 TI 와 비교.",
+        "## 자료와 규칙",
+        "- 5 / 10 / 13 / 16 / 18일, " + ", ".join(f"{k}일 {v}개" for k, v in res["E4"]["files_per_day"].items()) +
+        " (6099 white 는 13일까지). 10일 '0911whithehot' 은 0911 white (파일 이름 오타).",
+        f"- % 와 onset 은 손 점수 전체 (영상 {res['E4']['score_len_range'][0]}-{res['E4']['score_len_range'][1]} 프레임, "
+        "30 fps): 새 코호트처럼 처음 30 s 로 자를 수 없음 (프레임별 자료 없음). 30 s 보다 긴 영상: " + "; ".join(
+            f"{r['day']}일 {lab(r['mouse_id'])} {r['score_len']} 프레임" for r in res["E4"]["long_videos"]) + ".",
+        f"- inventory 와 Step 02 HOT_Pct_* 의 일치: {ag}.",
+        "- affective onset 수 = licking + rearing + hindlimb licking bout 수의 합 (서로 붙은 bout 는 하나로 세지 않음 → 위쪽 값).",
+        "## 주요 숫자 (날마다 Spearman, 쥐 = 단위)",
+    ] + [f"- {r['day']}일 (n {r['n']}): flinch % vs TI {fnum(r['rho_pct_reflexive_flinch_vs_TI'])} "
+         f"(p {fp(r['p_pct_reflexive_flinch_vs_TI'])}), affective % vs TI {fnum(r['rho_pct_affective_vs_TI'])} "
+         f"(p {fp(r['p_pct_affective_vs_TI'])}), flinch % vs affective % {fnum(r['rho_flinch_vs_affective_pct'])}; "
+         f"flinch 없음 {r['no_flinch']}, affective 없음 {r['no_affective']}; 중앙값 A / P: flinch "
+         f"{fnum(r['pct_reflexive_flinch_median_A'])} / {fnum(r['pct_reflexive_flinch_median_P'])} %, affective "
+         f"{fnum(r['pct_affective_median_A'])} / {fnum(r['pct_affective_median_P'])} % (p {fp(r['pct_affective_p_MW'])}), "
+         f"TI {fnum(r['tail_immersion_s_median_A'])} / {fnum(r['tail_immersion_s_median_P'])} s "
+         f"(p {fp(r['tail_immersion_s_p_MW'])})" for r in res["E4"]["per_day"]] + [
+        "- 5일 대비 변화와 그룹 비교: `E4_per_day_summary.csv` (6 대 8 정확 Mann-Whitney 가장 작은 p 0.0007; 6 대 7 0.0012; "
+        "그룹 안 signed-rank n 6 → 0.031, n 7 → 0.016).",
+        "## 주의",
+        "- 지연이 없으므로 새 코호트 E4 의 핵심 (지연 vs TI 의 부호) 과는 직접 비교할 수 없습니다. 비교표에는 같은 % 측정만 둡니다.",
+        "- 손 점수는 한 사람이 1x 로 매김 (이전 파이프라인 그대로)."]
+    readme(d, "E4 - hot plate: reflexive vs affective, TI 와 비교, 이전 코호트 (부분: 지연 없음) (idea L05)", lines)
+    return H

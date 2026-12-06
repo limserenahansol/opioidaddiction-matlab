@@ -1,0 +1,235 @@
+def e7(M, man, out: Path, res: dict):
+    """PORT J (previous cohort): the pupil trace = the frame table's Diameter_px (Step 02 run_009; the previous
+    pipeline's U-Net pupil), first 780 s; out frames = the new cohort's pupil-check rules (held / jump / odd size;
+    pupil_check_examples) applied to Diameter_px / CenterX_px / CenterY_px (j_prep.out_frames); events = the
+    frame-sampled Lick_TTL and Injector_TTL onsets of the same table, so licks and rewards sit on their own camera
+    frames (no clock alignment needed; LD-FS undercounts licks 0-15 %, irrelevant at 0.26-s bins). The GLM, its lags,
+    bins, drift terms, ridge and every summary are the new-cohort code unchanged. No pupil-check verdicts exist for
+    this cohort: 'ok sessions only' = sessions with < 10 % out frames by the rule (the new cohort's 'noisy' cut)."""
+    import pickle
+    import warnings
+    import j_prep as JP
+    warnings.filterwarnings("ignore", message="Mean of empty slice")       # all-NaN baseline windows: skipped below
+    d = out / "E7_pupil_glm"
+    d.mkdir(parents=True, exist_ok=True)
+    with open(PJ.FRAME_CACHE, "rb") as f:
+        cache = pickle.load(f)["sessions"]
+    wb = 8                                            # 8 frames = 0.262 s at 30.56 Hz
+    rj = (-8, 23)                                     # reward lags -2.1 .. +6.0 s
+    lj = (-4, 12)                                     # lick lags -1.0 .. +3.1 s
+    lag_r = (np.arange(*rj) + 0.5) * wb / CAM_HZ
+    lag_l = (np.arange(*lj) + 0.5) * wb / CAM_HZ
+    win = (lag_r >= 0.5) & (lag_r <= 2.5)
+    pre = (lag_r >= -2.0) & (lag_r < 0)
+    rows, ker = [], {}
+    for s in M.itertuples():
+        base = dict(day=int(s.day), phase=phase_of(s.day), reward_type=reward_of(s.day), mouse=s.mouse,
+                    group=man.loc[s.mouse, "group"], task=s.task, group_label=group_label(man.loc[s.mouse, "group"], s.task))
+        key = (s.mouse, int(s.day), 1)
+        if key not in cache:
+            rows.append(dict(base, status="not in the frame table (0911 cage day 2: log only, not in the previous analysis)"))
+            continue
+        v = cache[key]
+        t = np.asarray(v["t"], float)
+        n = int((t <= WIN_S).sum())                    # frames are contiguous from Frame 1 (checked): row = frame
+        held, jump, odd = JP.out_frames(v["d"], v["cx"], v["cy"])
+        dd, bad = np.asarray(v["d"], float)[:n], (held | jump | odd)[:n]
+        rew_f = JP.onsets_by_frame(v["frame"], v["inj"])
+        lick_f = JP.onsets_by_frame(v["frame"], v["lick"])
+        own = s.task != "PASSIVE"
+        base.update(n_rewards_window=int((rew_f < n).sum()), n_licks_window=int((lick_f < n).sum()) if own else 0,
+                    reward_frames_reliable=True, lick_frames_reliable=True)
+        if not np.isfinite(dd[~bad]).any():
+            rows.append(dict(base, status="no usable pupil frames"))
+            continue
+        med = float(np.nanmedian(dd[~bad]))
+        y = 100 * (dd / med - 1)
+        ok = np.isfinite(y) & ~bad
+        fr_ = rew_f[rew_f < n]
+        er = np.zeros(n)
+        np.add.at(er, fr_, 1)
+        Xr = lagged(er, *rj, wb)
+        if own:
+            fl = lick_f[lick_f < n]
+            el = np.zeros(n)
+            np.add.at(el, fl, 1)
+            Xl = lagged(el, *lj, wb)
+        K = int(2 * n / (60 * CAM_HZ))
+        tt = np.arange(n)
+        Xd = np.stack([np.ones(n)] + [np.cos(np.pi * k * (tt + 0.5) / n) for k in range(1, K + 1)], 1)
+
+        def fit(Xev):
+            X = np.hstack([Xev, Xd])[ok]
+            yy = y[ok]
+            pe = Xev.shape[1]
+            lam = (1e-2 * float(np.mean(np.sum(Xev[ok] ** 2, 0))) + 1e-9) if pe else 0.0
+            Xa = np.vstack([X, np.hstack([np.sqrt(lam) * np.eye(pe), np.zeros((pe, Xd.shape[1]))])])
+            ya = np.r_[yy, np.zeros(pe)]
+            b = np.linalg.lstsq(Xa, ya, rcond=None)[0]
+            r2 = 1 - np.sum((yy - X @ b) ** 2) / np.sum((yy - yy.mean()) ** 2)
+            return b[:pe], float(r2)
+
+        bA, r2A = fit(Xr)
+        b0, r20 = fit(np.zeros((n, 0)))
+        if own:
+            bB, r2B = fit(np.hstack([Xr, Xl]))
+            bBr, bBl = bB[: Xr.shape[1]], bB[Xr.shape[1]:]
+        else:
+            r2B, bBr, bBl = np.nan, np.full(Xr.shape[1], np.nan), np.full(len(lag_l), np.nan)
+        H = []
+        for f0 in fr_:
+            idx = f0 + TAX
+            if idx[0] < 0 or idx[-1] >= n:
+                continue
+            seg = np.where(ok[idx], y[idx], np.nan)
+            bs = np.nanmean(seg[(TAX >= -CAM_HZ) & (TAX < 0)])
+            if np.isfinite(bs):
+                H.append(seg - bs)
+        naive = np.nanmean(np.array(H), 0) if H else np.full(len(TAX), np.nan)
+        out_pct = round(100 * (1 - ok.mean()), 2)
+        verdict = "noisy (rule)" if out_pct >= 10 else "ok (rule)"
+        adj = bBr if own else bA          # lick-adjusted reward kernel; a replay session has no licks to adjust for
+        rows.append(dict(base, kind="pupil", verdict=verdict, grade="-", status="ok", frames=n,
+                         frames_used=int(ok.sum()), frames_out_pct=out_pct, rewards=len(fr_),
+                         licks=int(el.sum()) if own else np.nan,
+                         model="reward + lick" if own else "reward only (replay: lick line locked, P09)",
+                         r2_drift=r20, r2_reward=r2A, r2_reward_lick=r2B,
+                         reward_peak_no_lick_model=float(bA[win].mean()),
+                         reward_peak_with_lick_model=float(bBr[win].mean()) if own else np.nan,
+                         reward_peak_lick_adjusted=float(adj[win].mean()),
+                         reward_pre_no_lick_model=float(bA[pre].mean()),
+                         reward_pre_with_lick_model=float(bBr[pre].mean()) if own else np.nan,
+                         reward_pre_lick_adjusted=float(adj[pre].mean()),
+                         lick_kernel_peak=float(bBl[(lag_l >= 0.3) & (lag_l <= 1.5)].mean()) if own else np.nan,
+                         naive_peak=float(np.nanmean(naive[(TAX / CAM_HZ >= 0.5) & (TAX / CAM_HZ <= 2.5)]))))
+        ker[(int(s.day), s.mouse)] = dict(A=bA, Br=bBr, Bl=bBl, adj=adj, naive=naive, verdict=verdict, own=own)
+    E = pd.DataFrame(rows)
+    E.to_csv(d / "E7_pupil_glm.csv", index=False)
+    np.savez(d / "E7_kernels.npz", lag_reward_s=lag_r, lag_lick_s=lag_l, naive_t_s=TAX / CAM_HZ,
+             **{f"d{k[0]}_{k[1]}_{nm}": v[nm] for k, v in ker.items() for nm in ("A", "Br", "Bl", "adj", "naive")})
+    Eok = E[E.status == "ok"].copy()
+    Eok["verdict_ok"] = Eok.verdict == "ok (rule)"
+    pm_rows = []
+    for vname, sel in (("all usable sessions", Eok), ("ok sessions only", Eok[Eok.verdict_ok])):
+        for (m, ph), z in sel.groupby(["mouse", "phase"]):
+            r = dict(version=vname, mouse=m, phase=ph, group=man.loc[m, "group"], n_sessions=len(z),
+                     tasks="/".join(sorted(z.task.unique())))
+            for c in ("reward_peak_no_lick_model", "reward_peak_with_lick_model", "reward_peak_lick_adjusted",
+                      "reward_pre_no_lick_model", "reward_pre_lick_adjusted", "naive_peak", "lick_kernel_peak",
+                      "r2_reward", "r2_reward_lick"):
+                r[c] = float(z[c].mean()) if z[c].notna().any() else np.nan
+            r["fraction_left"] = (r["reward_peak_with_lick_model"] / r["reward_peak_no_lick_model"]
+                                  if np.isfinite(r["reward_peak_with_lick_model"]) and
+                                  abs(r["reward_peak_no_lick_model"]) > 1e-9 else np.nan)
+            pm_rows.append(r)
+    PM = pd.DataFrame(pm_rows)
+    PM.to_csv(d / "E7_per_mouse_phase.csv", index=False)
+    sm = []
+    for vname, z0 in PM.groupby("version"):
+        for c in ("reward_peak_no_lick_model", "reward_peak_with_lick_model", "reward_peak_lick_adjusted",
+                  "fraction_left", "reward_pre_lick_adjusted", "naive_peak", "lick_kernel_peak"):
+            for r in by_phase_group(z0.assign(group=z0.group), c):
+                r["version"] = vname
+                sm.append(r)
+    SM = pd.DataFrame(sm)
+    SM.to_csv(d / "E7_phase_group_summary.csv", index=False)
+    fl = []
+    for (vname, ph, g), z in PM[PM.reward_peak_with_lick_model.notna()].groupby(["version", "phase", "group"]):
+        fl.append(dict(version=vname, phase=ph, group=g, n_mice=len(z),
+                       median_of_mouse_ratios=float(z.fraction_left.median()),
+                       ratio_of_group_medians=float(z.reward_peak_with_lick_model.median() /
+                                                    z.reward_peak_no_lick_model.median())
+                       if abs(z.reward_peak_no_lick_model.median()) > 1e-9 else np.nan,
+                       pooled_ratio_sum_with_over_sum_no=float(z.reward_peak_with_lick_model.sum() /
+                                                               z.reward_peak_no_lick_model.sum())
+                       if abs(z.reward_peak_no_lick_model.sum()) > 1e-9 else np.nan,
+                       median_no_lick=float(z.reward_peak_no_lick_model.median()),
+                       median_with_lick=float(z.reward_peak_with_lick_model.median())))
+    FL = pd.DataFrame(fl)
+    FL.to_csv(d / "E7_fraction_left_three_summaries.csv", index=False)
+    e35 = Eok[Eok.day.isin([3, 4, 5]) & (Eok.task == "PR")].groupby("mouse")[
+        ["reward_peak_no_lick_model", "reward_peak_with_lick_model"]].mean()
+    d35 = dict(n_mice=int(len(e35)),
+               median_of_mouse_ratios=float((e35.reward_peak_with_lick_model / e35.reward_peak_no_lick_model).median()),
+               ratio_of_medians=float(e35.reward_peak_with_lick_model.median() / e35.reward_peak_no_lick_model.median()),
+               pooled_ratio=float(e35.reward_peak_with_lick_model.sum() / e35.reward_peak_no_lick_model.sum()),
+               median_no_lick=float(e35.reward_peak_no_lick_model.median()),
+               median_with_lick=float(e35.reward_peak_with_lick_model.median()))
+    main = SM[SM.version == "all usable sessions"]
+    res["E7"] = dict(
+        sessions_ok=int(len(Eok)), sessions_ok_by_phase_group=Eok.groupby(["phase", "group"]).size().rename("n")
+        .reset_index().to_dict("records"),
+        not_used=E[E.status != "ok"].groupby("status").size().to_dict(),
+        noisy_rule_sessions=Eok[~Eok.verdict_ok][["day", "mouse", "frames_out_pct"]].to_dict("records"),
+        summary=main[["measure", "phase", "n_A", "median_A", "n_P", "median_P", "p_MW_exact"]].round(3).to_dict("records"),
+        fraction_left_three_summaries=FL[FL.version == "all usable sessions"].round(3).to_dict("records"),
+        days3to5_now=d35)
+    fig, axs = plt.subplots(2, len(PHASES), figsize=(21, 8.2), sharey="row")
+    for j, ph in enumerate(PHASES):
+        ax = axs[0, j]
+        for g in ("Active", "Passive"):
+            km = {}
+            for (day, m), v in ker.items():
+                if phase_of(day) == ph and man.loc[m, "group"] == g:
+                    km.setdefault(m, []).append((v["adj"], v["A"]))
+            if not km:
+                continue
+            Zadj = np.array([np.nanmean(np.array([a for a, _ in x]), 0) for x in km.values()])
+            Zraw = np.array([np.nanmean(np.array([b for _, b in x]), 0) for x in km.values()])
+            mu, se = np.nanmean(Zadj, 0), np.nanstd(Zadj, 0) / np.sqrt(len(Zadj))
+            lbl = (f"{GLAB[g]}, lick-adjusted" if not (ph == "Yoked" and g == "Passive")
+                   else "Passive group, replay (no licks)")
+            ax.plot(lag_r, mu, color=GCOL[g], lw=2, label=f"{lbl} (n {len(Zadj)})")
+            ax.fill_between(lag_r, mu - se, mu + se, color=GCOL[g], alpha=0.18, lw=0)
+            if not (ph == "Yoked" and g == "Passive"):
+                ax.plot(lag_r, np.nanmean(Zraw, 0), color=GCOL[g], lw=1, ls="--", label=f"{GLAB[g]}, reward-only model")
+        ax.axvline(0, color="k", lw=0.7)
+        ax.axhline(0, color="0.6", lw=0.6)
+        ax.axvspan(0.5, 2.5, color="0.94", zorder=0)
+        ax.set_title(f"E7  {ph}", fontsize=10)
+        ax.set_xlabel("lag from reward (s)")
+        if j == 0:
+            ax.set_ylabel("pupil (% of median) per reward")
+        ax.legend(fontsize=6.5, loc="upper left")
+        ax = axs[1, j]
+        z = PM[(PM.version == "all usable sessions") & (PM.phase == ph)]
+        for i, r in enumerate(z.sort_values(["group", "mouse"]).itertuples()):
+            ax.plot([i, i], [r.reward_peak_no_lick_model, r.reward_peak_lick_adjusted], color="0.6", lw=1)
+            ax.scatter(i, r.reward_peak_no_lick_model, color="0.55", s=26, marker=GMRK[r.group])
+            ax.scatter(i, r.reward_peak_lick_adjusted, color=GCOL[r.group], s=40, marker=GMRK[r.group])
+        ax.set_xticks(range(len(z)))
+        ax.set_xticklabels([lab(m) for m in z.sort_values(["group", "mouse"]).mouse], rotation=60, fontsize=6.5)
+        ax.axhline(0, color="0.6", lw=0.6)
+        if j == 0:
+            ax.set_ylabel("reward kernel 0.5-2.5 s (%)\ngrey = reward-only, colour = lick-adjusted")
+    fig.tight_layout()
+    save(fig, d / "E7_pupil_glm_by_phase.png")
+    pick = main[main.measure.isin(["reward_peak_no_lick_model", "reward_peak_lick_adjusted", "fraction_left"])]
+    lines = [
+        "## 무엇",
+        "- 보상 뒤 동공 확장 중 lick 으로 설명되는 부분을 GLM 으로 나눔 (아이디어 I06 / I08). 새 코호트와 같은 모델: 보상 "
+        "regressor (lag -2.1 ~ +6.0 s) 와 lick regressor (-1.0 ~ +3.1 s), 8 프레임 bin (FIR), 느린 drift (cosine), 작은 ridge.",
+        "## 자료와 규칙 (이전 코호트)",
+        "- 동공: frame table (`ALL_mice_longitudinal.csv`, Step 02 run_009) 의 Diameter_px, 처음 780 s. 카메라 30.56 Hz (측정).",
+        "- 빼는 프레임: 새 코호트 pupil-check 규칙 (같은 값이 이어짐 = held, 위치 / 크기 jump, 중앙값의 0.5 배 미만 / 1.5 배 초과) "
+        "을 이 trace 에 그대로 적용. 거의 모두 held 프레임입니다.",
+        "- event: 같은 표의 Lick_TTL / Injector_TTL 0→1 onset (frame-sampled, LD-FS) → 동공과 같은 프레임 시계.",
+        "- whole-eye 쥐 없음: 14마리 모두. pupil-check verdict 가 없어서 'ok sessions only' = 규칙상 out < 10 % 세션 "
+        f"(noisy: {len(res['E7']['noisy_rule_sessions'])} 세션).",
+        "- 6-10일 Passive 그룹 replay (PASSIVE task): lick 선이 잠겨 lick 없음 (P09) → 보상 (받은 방울) 만 넣은 모델.",
+        "- 쥐별 phase 평균 → 그룹 중앙값; 6 대 8 정확 Mann-Whitney (가장 작은 p 0.0007; 6 대 7 0.0012).",
+        "## 주요 숫자 (그룹 중앙값, A / P, %)",
+    ] + [f"- {r['phase']}: {r['measure']} {fnum(r['median_A'])} / {fnum(r['median_P'])} (n {r['n_A']} / {r['n_P']}, "
+         f"p {fp(r['p_MW_exact'])})" for r in pick.to_dict("records")] + [
+        "- lick 을 넣은 뒤 남는 부분 (쥐별 비율의 중앙값 / 그룹 중앙값의 비 / 합의 비):",
+    ] + [f"  - {r['phase']} {r['group']}: {fnum(r['median_of_mouse_ratios'])} / {fnum(r['ratio_of_group_medians'])} / "
+         f"{fnum(r['pooled_ratio_sum_with_over_sum_no'])}" for r in FL[FL.version == "all usable sessions"].to_dict("records")] + [
+        f"- 3-5일 (자기 PR, {d35['n_mice']} 마리): 남는 부분 = 쥐별 비율 중앙값 {fnum(d35['median_of_mouse_ratios'])}, 그룹 "
+        f"중앙값의 비 {fnum(d35['ratio_of_medians'])}, 합의 비 {fnum(d35['pooled_ratio'])} (reward-only 중앙값 "
+        f"{fnum(d35['median_no_lick'])} %, lick 포함 {fnum(d35['median_with_lick'])} %).",
+        "## 주의",
+        "- lick 과 보상은 서로 붙어 있어서 (보상은 lick 에서 나옴) 나눈 값은 근사치입니다.",
+        "- 새 코호트는 Saleae lick 을 sync 로 프레임에 놓았고, 여기는 frame-sampled lick 입니다 (같은 프레임에 두 lick 이면 "
+        "하나로 셈). 동공 장비와 추적기도 다릅니다 (보상 동공 반응 크기는 새 코호트가 약 3 배, POSTHOC_LOG F 의 메모)."]
+    readme(d, "E7 - 동공 GLM: lick 회귀 변수를 넣은 보상 kernel, 이전 코호트 (idea I06 / I08)", lines)
+    return E

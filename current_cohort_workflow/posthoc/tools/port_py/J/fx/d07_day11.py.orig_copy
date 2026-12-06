@@ -1,0 +1,107 @@
+r"""d07_day11.py - D07: day 11 only, the first day both groups self-administer (morphine, Equal Access day 1); drug
+history up to day 10 is matched within each yoked pair (Passive = replay of the partner's deliveries, days 6-10).
+2026-12-02, Claude (agent G). Read only: FXD\data\mouse_day_long.csv (fx_prep.py), analysis\session_metrics.csv,
+analysis\rewards_long.csv. Mouse = unit: exact Mann-Whitney 4 vs 4 (p >= 0.029) and exact signed-rank over the 4 yoked
+pairs (p >= 0.125). Change from day 5 (the last natural-reward PR day; user 2026-11-20: Passive day-11 baseline = day 5).
+Outputs: FXD\D07\d07_day11_per_mouse.csv, d07_day11_tests.csv, d07_day11_within_session.csv, d07_day11.png
+"""
+from __future__ import annotations
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+import fxd_common as C
+
+OUT = C.FXD / "D07"
+man = C.load_manifest()
+GRP = dict(zip(man.mouse_key, man.group))
+df = pd.read_csv(C.DATA / "mouse_day_long.csv")
+sm = pd.read_csv(C.PROJECT / "analysis" / "session_metrics.csv")
+sm = sm[sm.window == "full_session"].copy()
+sm["mouse_key"] = [m.replace("m_", "_").replace("f_", "_") for m in sm["mouse"]]
+extra = ["first_lick_s", "pr_last_reward_min", "time_to_reward_median_s", "ili_median_ms", "bouts_per_min",
+         "mean_licks_per_bout", "licks_per_reward"]
+d = df.merge(sm[["mouse_key", "day"] + extra], on=["mouse_key", "day"], how="left")
+
+# drug history: deliveries days 6-10 (Active earned, Passive yoked replay), per mouse
+hist = d[d.day.between(6, 10)].groupby("mouse_key").rewards_whole.sum().rename("deliveries_days6_10")
+meas = {"PR_RL": "PR (RequirementLast)", "rewards_whole": "rewards = morphine doses", "lpm_frame": "licks/min (frame)",
+        "lpm_saleae_full": "licks/min (Saleae)", "first_lick_s": "first lick (s)", "pr_last_reward_min": "last reward (min)",
+        "time_to_reward_median_s": "median time to reward (s)", "ili_median_ms": "median inter-lick interval (ms)",
+        "bouts_per_min": "bouts / min", "mean_licks_per_bout": "licks / bout", "licks_per_reward": "licks / reward",
+        "pupil_frame": "pupil (px; whole-eye mice out)"}
+d11 = d[d.day == 11].set_index("mouse_key")
+d5 = d[d.day == 5].set_index("mouse_key")
+pm = pd.DataFrame({"group": pd.Series(GRP), "pair_id": man.set_index("mouse_key").pair_id})
+pm = pm.join(hist)
+for c in meas:
+    pm[f"{c}_d11"] = d11[c]
+    pm[f"{c}_d5"] = d5[c]
+    pm[f"{c}_d11_minus_d5"] = d11[c] - d5[c]
+pm.to_csv(OUT / "d07_day11_per_mouse.csv")
+
+rows = []
+for c, lab in meas.items():
+    for suf, what in (("_d11", "day 11"), ("_d11_minus_d5", "day 11 - day 5")):
+        col = c + suf
+        a = pm[pm.group == "Active"][col].dropna()
+        b = pm[pm.group == "Passive"][col].dropna()
+        r = C.mwu_exact(a.values, b.values)
+        pdif = [x for _, x in C.pair_diffs(pm, col, man)]
+        sr = C.signrank_exact(pdif)
+        rows.append({"measure": lab, "value": what, "mean_A": a.mean(), "mean_P": b.mean(), "median_A": a.median(),
+                     "median_P": b.median(), "n_A": len(a), "n_P": len(b), "p_MWU_exact": r["p"], "p_min": r["p_min"],
+                     "pairs_A_gt_P": sr["n_pos"], "pairs_n": sr["n_nonzero"], "p_pairs_signrank": sr["p"]})
+    if c in ("PR_RL", "rewards_whole", "lpm_frame"):
+        for g in ("Active", "Passive"):
+            x = pm[pm.group == g][c + "_d11_minus_d5"].dropna()
+            s = C.signrank_exact(x.values)
+            rows.append({"measure": lab, "value": f"day 11 - day 5 within {g}", "mean_A": x.mean() if g == "Active" else np.nan,
+                         "mean_P": x.mean() if g == "Passive" else np.nan, "n_A": len(x) if g == "Active" else np.nan,
+                         "n_P": len(x) if g == "Passive" else np.nan, "p_signrank_within": s["p"], "mice_up": s["n_pos"],
+                         "p_min": s["p_min"]})
+T = pd.DataFrame(rows)
+T.to_csv(OUT / "d07_day11_tests.csv", index=False)
+
+# within-session time course on day 11: rewards per 5-min bin (whole session; day 11 = 910 s)
+rl = pd.read_csv(C.PROJECT / "analysis" / "rewards_long.csv")
+rl = rl[(rl.day == 11) & (rl.kind == "reward")].copy()
+rl["mouse_key"] = [m.replace("m_", "_").replace("f_", "_") for m in rl["mouse"]]
+rl["bin"] = pd.cut(rl.t_s, [-1, 300, 600, 1000], labels=["0-5 min", "5-10 min", "10-15 min"])
+ws = rl.groupby(["mouse_key", "bin"], observed=False).size().unstack(fill_value=0)
+ws["group"] = ws.index.map(GRP)
+ws.to_csv(OUT / "d07_day11_within_session.csv")
+for b in ["0-5 min", "5-10 min", "10-15 min"]:
+    r = C.mwu_exact(ws[ws.group == "Active"][b].values, ws[ws.group == "Passive"][b].values)
+    T = pd.concat([T, pd.DataFrame([{"measure": f"rewards in {b}", "value": "day 11", "mean_A": ws[ws.group == "Active"][b].mean(),
+                                     "mean_P": ws[ws.group == "Passive"][b].mean(), "p_MWU_exact": r["p"], "p_min": r["p_min"]}])])
+T.to_csv(OUT / "d07_day11_tests.csv", index=False)
+print(T.round(4).to_string())
+print(pm[["group", "pair_id", "deliveries_days6_10", "PR_RL_d5", "PR_RL_d11", "rewards_whole_d11", "lpm_frame_d11"]].to_string())
+
+fig, axes = plt.subplots(1, 3, figsize=(15, 4.4), dpi=150)
+for ax, c in zip(axes[:2], ("PR_RL", "lpm_frame")):
+    for m, r in pm.iterrows():
+        ax.plot([0, 1], [r[f"{c}_d5"], r[f"{c}_d11"]], "-o", color=C.COL[r.group], alpha=0.8)
+    ax.set_xticks([0, 1])
+    ax.set_xticklabels(["day 5 (natural reward)", "day 11 (morphine, both earn)"])
+    t = T[(T.measure == meas[c]) & (T.value == "day 11")].iloc[0]
+    t2 = T[(T.measure == meas[c]) & (T.value == "day 11 - day 5")].iloc[0]
+    ax.set_title(f"{meas[c]}: day 11 A vs P p {t.p_MWU_exact:.3f} ({int(t.pairs_A_gt_P)}/4 pairs A>P)\n"
+                 f"change from day 5 p {t2.p_MWU_exact:.3f}", fontsize=9)
+ax = axes[2]
+x = np.arange(3)
+for m, r in ws.iterrows():
+    ax.plot(x, r[["0-5 min", "5-10 min", "10-15 min"]].values.astype(float), "-o", color=C.COL[r.group], alpha=0.8)
+ax.set_xticks(x)
+ax.set_xticklabels(["0-5 min", "5-10 min", "10-15 min"])
+ax.set_ylabel("rewards (doses) in the bin")
+ax.set_title("day 11 within session", fontsize=9)
+fig.suptitle("D07 day 11 only (first day both groups self-administer); red = Active, blue = Passive group; lines = mice",
+             fontsize=10)
+fig.tight_layout(rect=(0, 0, 1, 0.92))
+fig.savefig(OUT / "d07_day11.png", facecolor="white")

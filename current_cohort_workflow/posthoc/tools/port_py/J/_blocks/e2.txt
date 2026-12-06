@@ -1,0 +1,172 @@
+def e2(M, SMF, man, out: Path, res: dict):
+    """PORT J (previous cohort): the start time is the log's first event (frozen build `start_time`, local clock),
+    not pr_checks_dayN.csv. 4 cages (0910 M, 0911 F, 6099 M, 6100 F): sex = 2 cages each, so cage / sex / time block
+    are descriptive only. Within mouse x phase deviations exactly as in the new-cohort code."""
+    d = out / "E2_time_of_day"
+    d.mkdir(parents=True, exist_ok=True)
+    X = M[["day", "mouse", "session", "task", "rewards", "pupil_median_px", "pupil_out_pct_780", "cage", "sex",
+           "start_time", "in_previous_analysis"]].copy()
+    X["cage"] = X.cage.astype(str).str.zfill(4)
+    X["start_h"] = [(lambda x: x.hour + x.minute / 60 + x.second / 3600)(dt.datetime.fromisoformat(s))
+                    for s in X.start_time]
+    X["group"] = [man.loc[m, "group"] for m in X.mouse]
+    X["phase"] = [phase_of(v) for v in X.day]
+    X["PR_RL"] = X.session.map(SMF.set_index("session").pr_final_req)
+    X.loc[X.task != "PR", ["PR_RL"]] = np.nan
+    X["rewards_own"] = np.where(X.task == "PR", X.rewards, np.nan)          # P09: replay drops are not earned
+    # within mouse AND within phase deviations
+    pr = X.task == "PR"
+    for c in ("start_h", "rewards_own", "PR_RL"):
+        X[c + "_dev_pr"] = np.where(pr, X[c] - X[pr].groupby(["mouse", "phase"])[c].transform("mean").reindex(X.index),
+                                    np.nan)
+    pup = (~X.mouse.isin(WHOLE_EYE)) & X.pupil_median_px.notna()
+    mean_p = X[pup].groupby(["mouse", "phase"]).pupil_median_px.transform("mean").reindex(X.index)
+    mean_t = X[pup].groupby(["mouse", "phase"]).start_h.transform("mean").reindex(X.index)
+    X["pupil_dev_pct"] = np.where(pup, 100 * (X.pupil_median_px / mean_p - 1), np.nan)
+    X["start_h_dev_pupil"] = np.where(pup, X.start_h - mean_t, np.nan)
+    X.to_csv(d / "E2_time_of_day.csv", index=False)
+    rr = spearman(X.start_h_dev_pr, X.rewards_own_dev_pr)
+    rl = spearman(X.start_h_dev_pr, X.PR_RL_dev_pr)
+    rp = spearman(X.start_h_dev_pupil, X.pupil_dev_pct)
+    per_phase = []
+    for ph in PHASES:
+        z = X[X.phase == ph]
+        a = spearman(z.start_h_dev_pr, z.rewards_own_dev_pr)
+        b = spearman(z.start_h_dev_pupil, z.pupil_dev_pct)
+        per_phase.append(dict(phase=ph, rho_time_rewards=a[0], p_rewards=a[1], n_rewards=a[2],
+                              rho_time_pupil=b[0], p_pupil=b[1], n_pupil=b[2],
+                              within_mouse_start_range_min=float(60 * z[z.task == "PR"].groupby("mouse").start_h.agg(
+                                  lambda s: s.max() - s.min()).median()) if (z.task == "PR").any() else np.nan))
+    PPh = pd.DataFrame(per_phase)
+    PPh.to_csv(d / "E2_within_mouse_phase_rho.csv", index=False)
+    # the 4 cages: mean start per day and their order (first -> last)
+    cage_day = X.groupby(["day", "cage"]).start_h.mean().unstack()
+    cages = list(cage_day.columns)
+    sex_day = X.groupby(["day", "sex"]).start_h.mean().unstack()
+    cage_day["order_first_to_last"] = [" < ".join(r[cages].dropna().sort_values().index) for _, r in cage_day.iterrows()]
+    cage_day["diff_M_minus_F_h"] = sex_day["M"] - sex_day["F"]
+    cage_day["day_span_h"] = X.groupby("day").start_h.agg(lambda s: s.max() - s.min())
+    cage_day.to_csv(d / "E2_cage_start_by_day.csv")
+    order_counts = cage_day.order_first_to_last.value_counts()
+    first_cage = cage_day[cages].idxmin(axis=1).value_counts()
+    # sex (= 2 cages each = time block) by phase: PR, descriptive (7 F vs 7 M; from day 14 7 vs 6)
+    cp = []
+    for ph in PHASES:
+        z = X[(X.phase == ph) & (X.task == "PR")]
+        pm = z.groupby(["mouse", "sex"])[["PR_RL", "rewards_own", "start_h"]].mean().reset_index()
+        f_, m_ = pm[pm.sex == "F"], pm[pm.sex == "M"]
+        p, auc, nf, nm = mw_exact(f_.PR_RL, m_.PR_RL)
+        cp.append(dict(phase=ph, n_F=nf, n_M=nm, start_h_F=float(f_.start_h.mean()) if nf else np.nan,
+                       start_h_M=float(m_.start_h.mean()) if nm else np.nan,
+                       PR_median_F=float(f_.PR_RL.median()) if nf else np.nan,
+                       PR_median_M=float(m_.PR_RL.median()) if nm else np.nan,
+                       AUC_F_gt_M=auc, p_MW_exact=p,
+                       PR_by_cage="; ".join(f"{c} {v:.1f}" for c, v in
+                                            z.groupby(["mouse", "cage"]).PR_RL.mean().groupby("cage").median().items())))
+    CP = pd.DataFrame(cp)
+    CP.to_csv(d / "E2_cage_sex_timeblock_by_phase.csv", index=False)
+    # within each yoke family: every Passive-group mouse vs its Active partner (families 1 and 4: 2 Passive mice)
+    pair = []
+    for pid, g in man.reset_index().groupby("pair_id"):
+        am = g[g.group == "Active"].mouse_id.iloc[0]
+        for pm_ in g[g.group == "Passive"].mouse_id:
+            for day in range(1, 19):
+                ta = X[(X.day == day) & (X.mouse == am)].start_h
+                tp = X[(X.day == day) & (X.mouse == pm_)].start_h
+                if len(ta) and len(tp):
+                    pair.append(dict(pair=pid, day=day, phase=phase_of(day), active=am, passive=pm_,
+                                     passive_minus_active_min=60 * (float(tp.iloc[0]) - float(ta.iloc[0]))))
+    PA = pd.DataFrame(pair)
+    PA.to_csv(d / "E2_pair_start_difference.csv", index=False)
+    pair_sum = PA.groupby("phase").passive_minus_active_min.agg(["median", "min", "max", "size"]).reindex(PHASES)
+    n_after = PA.groupby("phase").passive_minus_active_min.agg(lambda s: f"{int((s > 0).sum())}/{len(s)}").reindex(PHASES)
+    res["E2"] = dict(
+        n=len(X), within_mouse_phase_rho_time_rewards=rr[0], p_rewards=rr[1], n_rewards=rr[2],
+        within_mouse_phase_rho_time_PR=rl[0], p_PR=rl[1],
+        within_mouse_phase_rho_time_pupil=rp[0], p_pupil=rp[1], n_pupil=rp[2],
+        per_phase=PPh.round(3).to_dict("records"),
+        sex_mean_start_h_by_phase={r.phase: [round(float(r.start_h_F), 2), round(float(r.start_h_M), 2)]
+                                   for r in CP.itertuples()},
+        sex_PR_by_phase=CP[["phase", "PR_median_F", "PR_median_M", "AUC_F_gt_M", "p_MW_exact", "PR_by_cage"]]
+        .round(3).to_dict("records"),
+        diff_M_minus_F_h_median=float(cage_day.diff_M_minus_F_h.median()),
+        diff_M_minus_F_h_range=[float(cage_day.diff_M_minus_F_h.min()), float(cage_day.diff_M_minus_F_h.max())],
+        cage_orders=order_counts.to_dict(), first_cage_counts=first_cage.to_dict(),
+        day_span_h_median=float(cage_day.day_span_h.median()),
+        pair_passive_minus_active_min=pair_sum.round(1).reset_index().to_dict("records"),
+        pair_passive_after_active=n_after.to_dict(),
+        days3to5_check=dict(rho_time_rewards_within_mouse=spearman(
+            *(lambda z: (z.start_h - z.groupby("mouse").start_h.transform("mean"),
+                         z.rewards - z.groupby("mouse").rewards.transform("mean")))(X[X.day.isin([3, 4, 5])]))[0],
+            rho_time_pupil_within_mouse=spearman(
+                *(lambda z: (z.start_h - z.groupby("mouse").start_h.transform("mean"),
+                             100 * (z.pupil_median_px / z.groupby("mouse").pupil_median_px.transform("mean") - 1)))(
+                    X[X.day.isin([3, 4, 5]) & ~X.mouse.isin(WHOLE_EYE) & X.pupil_median_px.notna()]))))
+    fig, ax = plt.subplots(1, 3, figsize=(17, 4.8))
+    for m, g in X.groupby("mouse"):
+        g = g.sort_values("day")
+        gr = man.loc[m, "group"]
+        ax[0].plot(g.day, g.start_h, "-" if man.loc[m, "sex"] == "F" else "--", marker=GMRK[gr], color=GCOL[gr], ms=4,
+                   lw=1, alpha=0.8)
+    ax[0].set_xticks(range(1, 19))
+    ax[0].set_xlabel("day")
+    ax[0].set_ylabel("session start (clock hour)")
+    ax[0].set_title(f"E2a  start times (solid F = 0911, 6100; dashed M = 0910, 6099); M - F median "
+                    f"{fnum(res['E2']['diff_M_minus_F_h_median'])} h", fontsize=9)
+    for g in ("Active", "Passive"):
+        ax[0].plot([], [], marker=GMRK[g], color=GCOL[g], label=GLAB[g])
+    ax[0].legend(fontsize=7)
+    for g in ("Active", "Passive"):
+        z = X[(X.group == g) & (X.task == "PR")]
+        ax[1].scatter(60 * z.start_h_dev_pr, z.rewards_own_dev_pr, s=18, marker=GMRK[g], color=GCOL[g], alpha=0.7,
+                      label=GLAB[g])
+        z = X[(X.group == g) & X.pupil_dev_pct.notna()]
+        ax[2].scatter(60 * z.start_h_dev_pupil, z.pupil_dev_pct, s=18, marker=GMRK[g], color=GCOL[g], alpha=0.7,
+                      label=GLAB[g] if g == "Active" else "Passive group (own PR or replay)")
+    for a in ax[1:]:
+        a.axhline(0, color="0.6", lw=0.8)
+        a.axvline(0, color="0.6", lw=0.8)
+        a.set_xlabel("start time minus the mouse's mean in that phase (min)")
+        a.legend(fontsize=7)
+    ax[1].set_ylabel("rewards (first 780 s) minus the mouse's phase mean (own PR)")
+    ax[1].set_title(f"E2b  within mouse x phase: Spearman {rr[0]:+.2f} (p {fp(rr[1])}, n {rr[2]})", fontsize=10)
+    ax[2].set_ylabel("pupil median (first 780 s), % from the mouse's phase mean")
+    ax[2].set_title(f"E2c  pupil (all 14 mice): Spearman {rp[0]:+.2f} (p {fp(rp[1])}, n {rp[2]})", fontsize=10)
+    fig.tight_layout()
+    save(fig, d / "E2_time_of_day.png")
+    oc = "; ".join(f"{k} ({v}일)" for k, v in list(order_counts.items())[:4])
+    lines = [
+        "## 무엇",
+        "- 세션 시작 시각 (frozen event build 의 `start_time` = Python log 의 첫 사건, 현지 시각) 과 PR / 보상 / 동공의 관계 "
+        "(아이디어 I02). 새 코호트와 같은 방법.",
+        "## 규칙",
+        "- cage 4개: 0910 (수컷), 0911 (암컷), 6099 (수컷), 6100 (암컷). 성별 = cage 2개씩이라 성별 / cage / 시간대는 나눌 수 "
+        "없음 → 설명용.",
+        "- 쥐 안의 시작 시각은 날짜 (phase) 와 섞여 있어서, 쥐 x phase 평균에서 뺀 편차끼리 봅니다.",
+        "- 보상 / PR 은 자기 PR task 세션만 (P09: 6-10일 replay 의 방울은 스스로 얻은 것이 아님). 보상 = 처음 780 s; PR = "
+        "세션 전체 RequirementLast. 동공 = frame table 의 Diameter_px 중앙값, 처음 780 s, replay 세션 포함 (lick 값 아님).",
+        "- whole-eye 쥐 없음 (14마리 모두 동공). 0911 cage 2일 (FR, log 만, 이전 분석에 없음) 4세션은 시작 시각에만 들어감.",
+        "## 주요 숫자",
+        f"- 쥐 x phase 안에서 시작 시각 vs 보상: Spearman {fnum(rr[0])} (p {fp(rr[1])}, n {rr[2]} 세션); vs PR "
+        f"{fnum(rl[0])} (p {fp(rl[1])}); vs 동공 {fnum(rp[0])} (p {fp(rp[1])}, n {rp[2]}).",
+        "- phase 별 (`E2_within_mouse_phase_rho.csv`): " + "; ".join(
+            f"{r['phase']} 보상 {fnum(r['rho_time_rewards'])} (p {fp(r['p_rewards'])}), 동공 {fnum(r['rho_time_pupil'])} "
+            f"(p {fp(r['p_pupil'])})" for r in res["E2"]["per_phase"]) + ".",
+        f"- 수컷 cage 는 암컷 cage 보다 하루 평균 중앙값 {fnum(res['E2']['diff_M_minus_F_h_median'])} h 늦게 시작 (범위 "
+        f"{fnum(res['E2']['diff_M_minus_F_h_range'][0])} ~ {fnum(res['E2']['diff_M_minus_F_h_range'][1])} h); 하루 안의 "
+        f"첫 세션 - 마지막 세션 범위 중앙값 {fnum(res['E2']['day_span_h_median'])} h.",
+        f"- 날마다 cage 순서 (먼저 → 나중, 많은 순): {oc}. 맨 먼저 시작한 cage: " + "; ".join(
+            f"{k} {v}일" for k, v in res["E2"]["first_cage_counts"].items()) + ".",
+        "- 성별 (= cage 2개 = 시간대) 별 PR 중앙값 (F / M, 쥐 = 단위): " + "; ".join(
+            f"{r['phase']} {fnum(r['PR_median_F'], 1)} / {fnum(r['PR_median_M'], 1)} (p {fp(r['p_MW_exact'])}; cage 별 "
+            f"{r['PR_by_cage']})" for r in res["E2"]["sex_PR_by_phase"]) + ".",
+        "- 짝 (yoke family) 안에서 Passive 그룹 쥐 - Active 짝 시작 시각 (분, phase 별 중앙값; 늦게 시작한 비율): " + "; ".join(
+            f"{r['phase']} {fnum(r['median'], 1)} ({res['E2']['pair_passive_after_active'].get(r['phase'], '')})"
+            for r in res["E2"]["pair_passive_minus_active_min"]) + ".",
+        "- 표: `E2_time_of_day.csv`, `E2_within_mouse_phase_rho.csv`, `E2_cage_start_by_day.csv`, "
+        "`E2_cage_sex_timeblock_by_phase.csv`, `E2_pair_start_difference.csv`.",
+        "## 주의",
+        "- 쥐 안의 시각 변화는 날마다 몇십 분 수준이라 설계상 약합니다. 공변량으로만 씁니다.",
+        "- 새 코호트는 9670f 가 매일 먼저 (cage 2개); 이 코호트는 cage 4개의 순서가 날마다 바뀝니다 (위 순서 표)."]
+    readme(d, "E2 - 하루 중 시각, 이전 코호트 (idea I02)", lines)
+    return X

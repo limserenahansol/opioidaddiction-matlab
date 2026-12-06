@@ -1,0 +1,80 @@
+def main(argv=None) -> int:
+    """PORT J: inputs = the previous-cohort tables of j_prep.py (PREV_new_methods\\data); outputs = PREV_new_methods\\E*."""
+    global LICK_DEF
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", default=str(PJ.OUT))
+    ap.add_argument("--only", default="")
+    a = ap.parse_args(argv)
+    background()
+    t0 = time.time()
+    only = {x.strip().upper() for x in a.only.split(",") if x.strip()}
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    man = manifest()
+    M = pd.read_csv(PJ.DATA / "master_prev.csv")
+    M["session"] = M.session.astype(str)
+    SMF = M[["session", "pr_final_req"]].copy()
+    L = pd.read_csv(PJ.DATA / "licks_py_prev.csv")                         # LD-PY, P09 applied (no PASSIVE rows)
+    Lfs = pd.read_csv(PJ.DATA / "licks_fs_prev.csv")                       # LD-FS (frame-sampled), P09 applied
+    R = pd.read_csv(PJ.DATA / "rewards_py_prev.csv")
+    R = R.rename(columns={"kind": "kind_log"})
+    R["kind"] = "reward"
+    assert not (L.task == "PASSIVE").any() and not (Lfs.task == "PASSIVE").any()
+    res, errs, mins = {"inputs": dict(sessions=len(M), sessions_in_previous_analysis=int((M.in_previous_analysis == "yes").sum()),
+                                       licks_rows_used_LDPY=len(L), licks_rows_LDFS=len(Lfs), rewards_rows=len(R),
+                                       window_s=WIN_S, camera_hz=CAM_HZ)}, {}, {}
+    E1 = E3 = E6 = None
+
+    def run(key, fn, *args, **kw):
+        if only and key not in only:
+            return None
+        t1 = time.time()
+        try:
+            print(f"--- {key}", flush=True)
+            return fn(*args, **kw)
+        except Exception:  # noqa: BLE001
+            errs[key] = traceback.format_exc()
+            print(errs[key], flush=True)
+            return None
+        finally:
+            mins[key] = round((time.time() - t1) / 60, 2)
+
+    E1 = run("E1", e1, M, L, R, SMF, man, out, res)
+    run("E2", e2, M, SMF, man, out, res)
+    LICK_DEF = "LD-PY"
+    E3 = run("E3", e3, M, L, man, out, res)
+    if not only or "E3" in only:                 # sensitivity: the same E3 on the frame-sampled licks (published primary)
+        LICK_DEF = "LD-FS"
+        res_fs = {}
+        if only:
+            only.add("E3_LDFS")                   # the sensitivity follows E3 in a partial run
+        run("E3_LDFS", e3, M, Lfs, man, out / "E3_lick_clusters" / "LD-FS_sensitivity", res_fs)
+        res["E3_LDFS"] = res_fs.get("E3")
+        LICK_DEF = "LD-PY"
+    run("E4", e4, man, out, res)
+    E6 = run("E6", e6, M, L, man, out, res)
+    if "E5" in only or not only:
+        if E3 is None:
+            p3 = out / "E3_lick_clusters" / "E3_lick_clusters.csv"
+            E3 = pd.read_csv(p3) if p3.exists() else None
+        if E6 is None:
+            p6 = out / "E6_engagement_hmm" / "E6_engagement_hmm.csv"
+            E6 = pd.read_csv(p6) if p6.exists() else None
+        if E3 is not None:
+            run("E5", e5, M, E3, E6, out, res)
+        else:
+            errs["E5"] = "E3 output missing: run E3 first"
+    run("E7", e7, M, man, out, res)
+    rj = out / "results_E1-E7.json"
+    if only and rj.exists():                       # a partial run keeps the other tests' results
+        old = json.loads(rj.read_text(encoding="utf-8"))
+        res = {**old.get("results", {}), **res}
+        errs = {**{k: v for k, v in old.get("errors", {}).items() if k not in only}, **errs}
+        mins = {**old.get("minutes", {}), **mins}
+    rj.write_text(json.dumps(dict(made=dt.datetime.now().isoformat(timespec="seconds"), tag=TAG, results=res,
+                                  errors=errs, minutes=mins, total_minutes=round((time.time() - t0) / 60, 2)),
+                             indent=2, default=str), encoding="utf-8")
+    print(json.dumps({k: v for k, v in res.items() if k != "inputs"}, indent=1, default=str)[:6000])
+    print("minutes:", mins)
+    print("errors:", list(errs) or "none")
+    return 1 if errs else 0

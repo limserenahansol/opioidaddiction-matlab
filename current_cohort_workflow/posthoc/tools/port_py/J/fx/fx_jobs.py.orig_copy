@@ -1,0 +1,93 @@
+r"""fx_jobs.py - builds every mixed-model job (one MATLAB batch run) and every mouse-level test for FX01, FX06, FX08,
+FX09, FX12 and FX13 from FXD\data\mouse_day_long.csv (fx_prep.py). 2026-12-02, Claude (agent G).
+
+Outputs (FXD\data): lmm_jobs.csv, lmm_data.csv (input of fx_lmm_batch.m), mouse_phase_all.csv (one value per
+mouse x phase x job), mouse_tests_all.csv (exact mouse-level tests per job).
+Job id = '<ID>|<outcome>|<variant>'.
+"""
+from __future__ import annotations
+
+import pandas as pd
+
+import fxd_common as C
+import fx_tests as T
+
+df = pd.read_csv(C.DATA / "mouse_day_long.csv")
+man = C.load_manifest()
+SETS = C.load_day_sets()
+jobs, data, mph, tests = [], [], [], []
+
+
+def add(job_id, outcome_label, col, days, phases, variant_note, exclude=(), pre_days=None, drop=(), aggs=("mean",)):
+    d = T.select(df, col, days, exclude, pre_days, drop)
+    jobs.append({"job_id": job_id, "outcome": outcome_label, "column": col, "days": " ".join(map(str, days)),
+                 "excluded_days": " ".join(map(str, exclude)), "pre_days": " ".join(map(str, pre_days)) if pre_days else "3 4 5",
+                 "dropped_sessions": "; ".join(f"{m} d{x}" for m, x in drop), "phases_in_model": " ".join(phases),
+                 "note": variant_note})
+    data.append(T.lmm_rows(job_id, d, phases))
+    for agg in aggs:
+        mp = T.phase_table(d, agg)
+        t = T.mouse_tests(mp, man)
+        t.insert(0, "aggregate", agg)
+        t.insert(0, "job_id", job_id)
+        tests.append(t)
+        long = mp.reset_index().melt(id_vars="mouse_key", var_name="phase", value_name="value")
+        long.insert(0, "aggregate", agg)
+        long.insert(0, "job_id", job_id)
+        mph.append(long)
+
+
+# ------------------------------------------------------------ FX01: the six outcomes, primary definitions
+for o, (col, days, phases, unit, note) in T.OUTCOMES.items():
+    add(f"FX01|{o}|primary", unit, col, days, phases, note, aggs=("mean", "median"))
+# pupil sensitivity: sessions graded 'noisy' / 'check' by the routine left out (the tables keep them, user 2026-11-26)
+_noisy = [(r.mouse_key, int(r.day)) for r in df[df.pupil_grade.isin(["noisy", "check"]) & ~df.whole_eye].itertuples()]
+col, days, phases, unit, note = T.OUTCOMES["pupil_frame"]
+add("FX01|pupil_frame|without_noisy", unit, col, days, phases, f"pupil without the {len(_noisy)} noisy / check sessions",
+    drop=tuple(_noisy))
+# ------------------------------------------------------------ FX06: the 8 day sets (tools\day_sets.csv)
+for o in ("PR_RL", "lpm_frame", "pupil_frame", "TI_s"):
+    col, days, phases, unit, note = T.OUTCOMES[o]
+    for s, ex in SETS.items():
+        add(f"FX06|{o}|{s}", unit, col, days, phases, f"day set {s}: excluded {ex or 'none'}", exclude=ex)
+# ------------------------------------------------------------ FX08: PR as rewards (= Step 10 max Trial) vs RequirementLast
+add("FX08|PR_rewards|all", "rewards (= max Trial)", "PR_rewards", list(range(3, 19)), T.OUTCOMES["PR_RL"][2],
+    "PR as rewards = max Trial (Step 10 / Nov deck N01 slides 29-30); RequirementLast = rewards + 1 except 9669_white d17",
+    aggs=("mean", "median"))
+add("FX08|PR_rewards_910|all", "rewards first 910 s (= Step 10 max Trial)", "PR_rewards_910", list(range(3, 19)),
+    T.OUTCOMES["PR_RL"][2], "Step 10 / N01 PR: rewards in the Step 02 frame table (day 13 = first 15:10)", aggs=("mean", "median"))
+# ------------------------------------------------------------ FX09: first 910 s vs whole session
+w = [("PR_RL_910", "RequirementLast first 910 s", "PR_RL", "PR"),
+     ("lpm_saleae_full", "licks/min Saleae whole session", "lpm_frame", "lick"),
+     ("lpm_saleae_910", "licks/min Saleae first 910 s", "lpm_frame", "lick"),
+     ("pupil_med_full", "pupil median whole session", "pupil_frame", "pupil"),
+     ("pupil_med_910", "pupil median first 910 s", "pupil_frame", "pupil"),
+     ("rewards_whole", "rewards whole session", None, "rew"),
+     ("rewards_910", "rewards first 910 s", None, "rew")]
+for col, lab, like, kind in w:
+    if like:
+        _, days, phases, _, _ = T.OUTCOMES[like]
+    else:
+        days, phases = list(range(3, 19)), C.PHASES
+    add(f"FX09|{col}|window", lab, col, days, phases, f"{lab} (day 13 = 20 min; day 1 not in any phase)")
+# ------------------------------------------------------------ FX12: Pre 3-5 vs Pre 4-5 (x PR definition)
+for o, col in (("PR_RL", "PR_RL"), ("PR_rewards", "PR_rewards"), ("lpm_frame", "lpm_frame"), ("pupil_frame", "pupil_frame")):
+    base = T.OUTCOMES["PR_RL" if o == "PR_rewards" else o]
+    for pre in ([3, 4, 5], [4, 5]):
+        tag = "pre" + "".join(map(str, pre))
+        add(f"FX12|{o}|{tag}", base[3] if o != "PR_rewards" else "rewards (= max Trial)", col, base[1], base[2],
+            f"Pre = days {pre[0]}-{pre[-1]}; other phases all days", pre_days=pre, aggs=("mean", "median"))
+# ------------------------------------------------------------ FX13: without the day-3 9670f green1 session (lock-out 0.20 s)
+for o in ("PR_RL", "lpm_frame", "pupil_frame"):
+    col, days, phases, unit, note = T.OUTCOMES[o]
+    add(f"FX13|{o}|without_d3_9670green1", unit, col, days, phases,
+        "day 3 9670f green1 ran lock-out 0.20 s (all other PR sessions 0.22 s): session left out",
+        drop=(("9670_green1", 3),))
+
+J = pd.DataFrame(jobs)
+D = pd.concat(data, ignore_index=True)
+J.to_csv(C.DATA / "lmm_jobs.csv", index=False)
+D.to_csv(C.DATA / "lmm_data.csv", index=False)
+pd.concat(mph, ignore_index=True).to_csv(C.DATA / "mouse_phase_all.csv", index=False)
+pd.concat(tests, ignore_index=True).to_csv(C.DATA / "mouse_tests_all.csv", index=False)
+print(len(J), "jobs;", len(D), "data rows")

@@ -1,0 +1,285 @@
+r"""fx_assemble.py - tables, figures and READMEs for FX01, FX06, FX08, FX09, FX12, FX13 from the mouse-level tests
+(fx_jobs.py) and the MATLAB mixed models (fx_lmm_batch.m). 2026-12-02, Claude (agent G).
+Writes only into FXD\FX01, FX06, FX08, FX09, FX12, FX13.
+"""
+from __future__ import annotations
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+import fxd_common as C
+import fx_tests as T
+
+D = C.DATA
+J = pd.read_csv(D / "lmm_jobs.csv")
+MT = pd.read_csv(D / "mouse_tests_all.csv")
+MP = pd.read_csv(D / "mouse_phase_all.csv")
+AN = pd.read_csv(D / "lmm" / "lmm_anova.csv")
+CO = pd.read_csv(D / "lmm" / "lmm_contrasts.csv")
+RE = pd.read_csv(D / "lmm" / "lmm_randeff.csv")
+FI = pd.read_csv(D / "lmm" / "lmm_fitinfo.csv")
+man = C.load_manifest()
+GRP = dict(zip(man.mouse_key, man.group))
+df = pd.read_csv(D / "mouse_day_long.csv")
+
+
+def ap_table(job, agg="mean"):
+    """mouse-level Active vs Passive per phase + LMM A / B / C contrasts for one job."""
+    m = MT[(MT.job_id == job) & (MT["aggregate"] == agg) & (MT.test == "Active vs Passive")].copy()
+    out = m[["phase", "n_A", "n_P", "mean_A", "mean_P", "median_A", "median_P", "p_MWU_exact", "p_min_possible",
+             "pairs_n", "pairs_A_gt_P", "p_pairs_signrank"]].copy()
+    for mod in ("A", "B", "C"):
+        c = CO[(CO.job_id == job) & (CO.model == mod) & (CO.contrast == "Active-Passive")][["phase", "estimate", "SE", "DF2", "p"]]
+        c = c.rename(columns={"estimate": f"LMM{mod}_A_minus_P", "SE": f"LMM{mod}_SE", "DF2": f"LMM{mod}_DF", "p": f"LMM{mod}_p"})
+        out = out.merge(c, on="phase", how="left")
+    out.insert(0, "job_id", job)
+    return out
+
+
+def change_table(job, agg="mean"):
+    m = MT[(MT.job_id == job) & (MT["aggregate"] == agg) & MT.test.str.contains("Pre")].copy()
+    rows = []
+    for _, r in m.iterrows():
+        if "within group" in r.test:
+            c = CO[(CO.job_id == job) & (CO.model == "A") & CO.contrast.str.startswith("phase-") &
+                   (CO.phase == r.phase) & (CO.group == r.group)]
+            rows.append({"job_id": job, "test": r.test, "phase": r.phase, "group": r.group,
+                         "mouse_mean_change": r.mean_A if r.group == "Active" else r.mean_P,
+                         "mice_up": r.n_up, "n_mice": r.n_A if r.group == "Active" else r.n_P,
+                         "p_mouse_signrank_exact": r.p_signrank_exact, "p_min_possible": r.p_min_possible,
+                         "LMMA_estimate": c.estimate.iloc[0] if len(c) else np.nan, "LMMA_DF": c.DF2.iloc[0] if len(c) else np.nan,
+                         "LMMA_p": c.p.iloc[0] if len(c) else np.nan})
+        else:
+            c = CO[(CO.job_id == job) & (CO.model == "A") & CO.contrast.str.startswith("(A-P) change") & (CO.phase == r.phase)]
+            rows.append({"job_id": job, "test": r.test, "phase": r.phase, "group": "A vs P",
+                         "mouse_mean_change": r.mean_A - r.mean_P, "mice_up": np.nan, "n_mice": r.n_A + r.n_P,
+                         "p_mouse_signrank_exact": np.nan, "p_mouse_MWU_exact": r.p_MWU_exact, "p_min_possible": r.p_min_possible,
+                         "LMMA_estimate": c.estimate.iloc[0] if len(c) else np.nan, "LMMA_DF": c.DF2.iloc[0] if len(c) else np.nan,
+                         "LMMA_p": c.p.iloc[0] if len(c) else np.nan})
+    return pd.DataFrame(rows)
+
+
+def anova_table(job):
+    a = AN[(AN.job_id == job) & (AN.term != "(Intercept)")].copy()
+    return a
+
+
+def randeff_table(job):
+    r = RE[RE.job_id == job].copy()
+    res = r[r.grouping == "Residual"].set_index("model").SD
+    r["SD_over_residual"] = [sd / res.get(m, np.nan) for sd, m in zip(r.SD, r.model)]
+    r["singular"] = (r.grouping != "Residual") & (r.SD_over_residual < 1e-3)
+    return r
+
+
+def star(p):
+    return "" if not np.isfinite(p) else ("***" if p < 0.001 else "**" if p < 0.01 else "*" if p < 0.05 else "")
+
+
+# ====================================================================== FX01
+out = C.FXD / "FX01"
+summ, chg, anv, rnd, mpv = [], [], [], [], []
+for o in T.OUTCOMES:
+    job = f"FX01|{o}|primary"
+    t = ap_table(job)
+    t.insert(1, "outcome", o)
+    summ.append(t)
+    c = change_table(job)
+    c.insert(1, "outcome", o)
+    chg.append(c)
+    a = anova_table(job)
+    a.insert(1, "outcome", o)
+    anv.append(a)
+    r = randeff_table(job)
+    r.insert(1, "outcome", o)
+    rnd.append(r)
+    v = MP[(MP.job_id == job) & (MP["aggregate"] == "mean")].copy()
+    v.insert(1, "outcome", o)
+    mpv.append(v)
+summ = pd.concat(summ, ignore_index=True)
+chg = pd.concat(chg, ignore_index=True)
+anv = pd.concat(anv, ignore_index=True)
+rnd = pd.concat(rnd, ignore_index=True)
+mpv = pd.concat(mpv, ignore_index=True)
+summ.to_csv(out / "fx01_group_by_phase_mouse_vs_lmm.csv", index=False)
+chg.to_csv(out / "fx01_change_from_pre_mouse_vs_lmm.csv", index=False)
+anv.to_csv(out / "fx01_lmm_anova_satterthwaite.csv", index=False)
+rnd.to_csv(out / "fx01_lmm_random_effects.csv", index=False)
+mpv.to_csv(out / "fx01_mouse_phase_means.csv", index=False)
+FI[FI.job_id.str.startswith("FX01")].to_csv(out / "fx01_lmm_fitinfo.csv", index=False)
+pd.concat([ap_table("FX01|pupil_frame|primary").assign(sessions="all (noisy kept, as the tables)"),
+           ap_table("FX01|pupil_frame|without_noisy").assign(sessions="without noisy / check sessions")],
+          ignore_index=True).to_csv(out / "fx01_pupil_with_vs_without_noisy.csv", index=False)
+
+fig, axes = plt.subplots(2, 3, figsize=(17, 9.5), dpi=150)
+for ax, o in zip(axes.ravel(), T.OUTCOMES):
+    col, days, phases, unit, note = T.OUTCOMES[o]
+    v = mpv[mpv.outcome == o].pivot(index="mouse_key", columns="phase", values="value")
+    v = v.reindex(columns=[p for p in C.PHASES if p in v.columns])
+    x = np.arange(len(v.columns))
+    for mk, row in v.iterrows():
+        g = GRP[mk]
+        ax.plot(x + (-0.06 if g == "Active" else 0.06), row.values, "-o", color=C.COL[g], alpha=0.35, lw=1, ms=4)
+    for g in ("Active", "Passive"):
+        gm = v[[GRP[m] == g for m in v.index]].mean()
+        ax.plot(x, gm.values, "-o", ms=7, color=C.COL[g], lw=3, label=f"{g} (n = {int(v[[GRP[m] == g for m in v.index]].notna().any(axis=1).sum())})")
+    s = summ[summ.outcome == o].set_index("phase")
+    ymax = np.nanmax(v.values)
+    for i, p in enumerate(v.columns):
+        if p in s.index and np.isfinite(s.loc[p, "p_MWU_exact"]):
+            lmm_p = s.loc[p, "LMMA_p"] if np.isfinite(s.loc[p, "LMMA_p"]) else s.loc[p, "LMMC_p"]
+            tag = "A" if np.isfinite(s.loc[p, "LMMA_p"]) else "C"
+            ax.text(i, ymax * 1.04, f"MWU {C.fmt_p(s.loc[p, 'p_MWU_exact'])}\nLMM{tag} {C.fmt_p(lmm_p)}", ha="center",
+                    va="bottom", fontsize=7.5)
+    ax.set_xticks(x)
+    ax.set_xticklabels([C.PHASE_NAME_USER[p].replace(" (", "\n(") for p in v.columns], fontsize=8)
+    ax.set_ylim(top=ymax * 1.22)
+    ax.set_title(f"{unit}", fontsize=11)
+    ax.legend(frameon=False, fontsize=8, loc="lower left")
+fig.suptitle("FX01  mouse phase means (thin lines = mice; thick = group mean). Per phase: exact Mann-Whitney on mouse means "
+             "(4 vs 4: p >= 0.029; pupil 3 vs 3: p >= 0.10)\nand the LMM y ~ phase*group + (1|mouse) + (1|pair) Active - Passive "
+             "contrast (Satterthwaite; LMMC = without the pair term where model A has DF 0). Passive days 6-10: PR / licks NaN (P09)",
+             fontsize=10)
+fig.tight_layout(rect=(0, 0, 1, 0.93))
+fig.savefig(out / "fx01_mouse_vs_lmm.png", facecolor="white")
+plt.close(fig)
+
+# ====================================================================== FX06: 8 day sets
+out = C.FXD / "FX06"
+rows = []
+for o in ("PR_RL", "lpm_frame", "pupil_frame", "TI_s"):
+    for s in C.load_day_sets():
+        job = f"FX06|{o}|{s}"
+        t = ap_table(job)
+        t.insert(1, "outcome", o)
+        t.insert(2, "day_set", s)
+        a = AN[(AN.job_id == job) & (AN.model == "A") & (AN.term == "group:phase")]
+        t["LMMA_interaction_p"] = a.p.iloc[0] if len(a) else np.nan
+        rows.append(t)
+ds = pd.concat(rows, ignore_index=True)
+ds["excluded_days"] = ds.day_set.map({k: " ".join(map(str, v)) or "none" for k, v in C.load_day_sets().items()})
+ds.to_csv(out / "fx06_daysets_group_by_phase.csv", index=False)
+# where does the mouse-level conclusion (p < 0.05) change with the day set?
+flip = []
+for (o, p), g in ds.groupby(["outcome", "phase"]):
+    sig = (g.p_MWU_exact < 0.05)
+    if g.p_MWU_exact.notna().any():
+        flip.append({"outcome": o, "phase": p, "sets_p_lt_0.05": int(sig.sum()), "n_sets": int(g.p_MWU_exact.notna().sum()),
+                     "p_MWU_min": g.p_MWU_exact.min(), "p_MWU_max": g.p_MWU_exact.max(),
+                     "mean_A_range": f"{g.mean_A.min():.3g}-{g.mean_A.max():.3g}", "mean_P_range": f"{g.mean_P.min():.3g}-{g.mean_P.max():.3g}",
+                     "LMMA_p_max": g.LMMA_p.max(), "conclusion_depends_on_day_set": bool(0 < sig.sum() < g.p_MWU_exact.notna().sum())})
+pd.DataFrame(flip).to_csv(out / "fx06_where_day_set_matters.csv", index=False)
+fig, axes = plt.subplots(1, 4, figsize=(19, 4.8), dpi=150)
+for ax, o in zip(axes, ("PR_RL", "lpm_frame", "pupil_frame", "TI_s")):
+    g = ds[ds.outcome == o]
+    piv = g.pivot(index="day_set", columns="phase", values="p_MWU_exact")
+    piv = piv.reindex(columns=[p for p in C.PHASES if p in piv.columns and piv[p].notna().any()])
+    dif = g.assign(d=g.mean_A - g.mean_P).pivot(index="day_set", columns="phase", values="d").reindex_like(piv)
+    im = ax.imshow(-np.log10(piv.values.astype(float)), cmap="Greys", vmin=0, vmax=2, aspect="auto")
+    for i in range(piv.shape[0]):
+        for j in range(piv.shape[1]):
+            pv = piv.values[i, j]
+            ax.text(j, i, f"{dif.values[i, j]:+.2g}\np={pv:.2g}", ha="center", va="center", fontsize=6.5,
+                    color="white" if pv < 0.05 else "black")
+    ax.set_xticks(range(piv.shape[1]))
+    ax.set_xticklabels(piv.columns, rotation=30, fontsize=8)
+    ax.set_yticks(range(piv.shape[0]))
+    ax.set_yticklabels(piv.index, fontsize=8)
+    ax.set_title(T.OUTCOMES[o][3], fontsize=10)
+fig.suptitle("FX06  Active - Passive (mouse phase means) and exact Mann-Whitney p under each of the 8 day sets "
+             "(tools\\day_sets.csv); dark = p < 0.05 (4 vs 4 floor 0.029; pupil 3 vs 3 floor 0.10)", fontsize=10)
+fig.tight_layout(rect=(0, 0, 1, 0.92))
+fig.savefig(out / "fx06_daysets.png", facecolor="white")
+plt.close(fig)
+
+# ====================================================================== FX08: PR definition
+out = C.FXD / "FX08"
+a = ap_table("FX01|PR_RL|primary").assign(definition="RequirementLast (whole session)")
+b = ap_table("FX08|PR_rewards|all").assign(definition="rewards = max Trial (whole session)")
+c = ap_table("FX08|PR_rewards_910|all")
+c = c[c.phase != "During"].assign(definition="rewards in the first 910 s (= Step 10 max Trial on day 13)")
+r910 = ap_table("FX09|PR_RL_910|window").assign(definition="RequirementLast first 910 s")
+pd.concat([a, b, c, r910], ignore_index=True).to_csv(out / "fx08_pr_definition_compare.csv", index=False)
+x = df[df.task.eq("PR") & df.PR_RL.notna()]
+pd.DataFrame([{"sessions": len(x), "RL_minus_rewards_eq_1": int((x.RL_minus_rewards == 1).sum()),
+               "RL_minus_rewards_eq_0": int((x.RL_minus_rewards == 0).sum()),
+               "exceptions": "; ".join(f"{r.mouse_key} d{r.day}: RL {r.PR_RL:.0f}, rewards {r.PR_rewards:.0f}"
+                                       for _, r in x[x.RL_minus_rewards != 1].iterrows())}]).to_csv(out / "fx08_RL_vs_rewards_sessions.csv", index=False)
+
+# ====================================================================== FX09: window
+out = C.FXD / "FX09"
+d13 = df[df.day.isin([1, 13])][["mouse_key", "group", "day", "session_s", "sm_duration_min_full", "PR_RL", "PR_RL_910",
+                                "rewards_whole", "rewards_910", "lpm_saleae_full", "lpm_saleae_910", "lpm_frame",
+                                "pupil_med_full", "pupil_med_910", "pupil_frame"]]
+d13.to_csv(out / "fx09_day1_day13_per_mouse_whole_vs_910s.csv", index=False)
+rows = []
+for col, lab in (("PR_RL", "RequirementLast whole"), ("PR_RL_910", "RequirementLast first 910 s"),
+                 ("rewards_whole", "rewards whole"), ("rewards_910", "rewards first 910 s"),
+                 ("lpm_saleae_full", "licks/min Saleae whole"), ("lpm_saleae_910", "licks/min Saleae first 910 s"),
+                 ("lpm_frame", "licks/min frame (Step 02 = first 910 s)"), ("pupil_med_full", "pupil median whole"),
+                 ("pupil_med_910", "pupil median first 910 s")):
+    v = df[df.day == 13].set_index("mouse_key")[col]
+    a_ = [v[m] for m in v.index if GRP[m] == "Active" and np.isfinite(v[m])]
+    p_ = [v[m] for m in v.index if GRP[m] == "Passive" and np.isfinite(v[m])]
+    r = C.mwu_exact(a_, p_)
+    rows.append({"measure": lab, "day": 13, "mean_A": np.mean(a_), "mean_P": np.mean(p_), "n_A": len(a_), "n_P": len(p_),
+                 "p_MWU_exact": r["p"], "p_min_possible": r["p_min"]})
+pd.DataFrame(rows).to_csv(out / "fx09_day13_only_A_vs_P.csv", index=False)
+jobs = {"PR_RL whole (primary)": "FX01|PR_RL|primary", "PR_RL first 910 s": "FX09|PR_RL_910|window",
+        "rewards whole": "FX09|rewards_whole|window", "rewards first 910 s": "FX09|rewards_910|window",
+        "licks/min frame (primary; day 13 first 910 s)": "FX01|lpm_frame|primary",
+        "licks/min Saleae whole": "FX09|lpm_saleae_full|window", "licks/min Saleae first 910 s": "FX09|lpm_saleae_910|window",
+        "pupil frame mean (primary; day 13 first 910 s)": "FX01|pupil_frame|primary",
+        "pupil median whole": "FX09|pupil_med_full|window", "pupil median first 910 s": "FX09|pupil_med_910|window"}
+pd.concat([ap_table(j).assign(measure=k) for k, j in jobs.items()], ignore_index=True).to_csv(
+    out / "fx09_phase_A_vs_P_whole_vs_910s.csv", index=False)
+
+# ====================================================================== FX12: Pre 3-5 vs 4-5 (x PR definition, mean / median)
+out = C.FXD / "FX12"
+rows = []
+for o in ("PR_RL", "PR_rewards", "lpm_frame", "pupil_frame"):
+    for tag in ("pre345", "pre45"):
+        job = f"FX12|{o}|{tag}"
+        for agg in ("mean", "median"):
+            t = ap_table(job, agg)
+            t.insert(1, "outcome", o)
+            t.insert(2, "pre_days", "3-5" if tag == "pre345" else "4-5")
+            t.insert(3, "aggregate", agg)
+            ch = MT[(MT.job_id == job) & (MT["aggregate"] == agg) & MT.test.str.startswith("Active vs Passive on")]
+            t = t.merge(ch[["phase", "mean_A", "mean_P", "p_MWU_exact"]].rename(
+                columns={"mean_A": "change_from_Pre_mean_A", "mean_P": "change_from_Pre_mean_P",
+                         "p_MWU_exact": "change_from_Pre_p_MWU"}), on="phase", how="left")
+            cc = CO[(CO.job_id == job) & (CO.model == "A") & CO.contrast.str.startswith("(A-P) change")][["phase", "p"]]
+            t = t.merge(cc.rename(columns={"p": "change_from_Pre_LMMA_p"}), on="phase", how="left")
+            rows.append(t)
+f12 = pd.concat(rows, ignore_index=True)
+f12.to_csv(out / "fx12_pre35_vs_pre45.csv", index=False)
+# compact: Pre A vs P and change-from-Pre p side by side
+comp = f12.pivot_table(index=["outcome", "aggregate", "phase"], columns="pre_days",
+                       values=["mean_A", "mean_P", "p_MWU_exact", "change_from_Pre_p_MWU", "LMMA_p", "change_from_Pre_LMMA_p"])
+comp.columns = [f"{a}|Pre {b}" for a, b in comp.columns]
+comp.reset_index().to_csv(out / "fx12_side_by_side.csv", index=False)
+
+# ====================================================================== FX13: lock-out 0.20 s session left out
+out = C.FXD / "FX13"
+rows = []
+for o in ("PR_RL", "lpm_frame", "pupil_frame"):
+    for lab, job in (("with (all sessions)", f"FX01|{o}|primary"), ("without d3 9670f green1", f"FX13|{o}|without_d3_9670green1")):
+        t = ap_table(job)
+        t.insert(1, "outcome", o)
+        t.insert(2, "sessions", lab)
+        ch = MT[(MT.job_id == job) & (MT["aggregate"] == "mean") & MT.test.str.startswith("Active vs Passive on")]
+        t = t.merge(ch[["phase", "p_MWU_exact"]].rename(columns={"p_MWU_exact": "change_from_Pre_p_MWU"}), on="phase", how="left")
+        a = AN[(AN.job_id == job) & (AN.model == "A") & (AN.term == "group:phase")]
+        t["LMMA_interaction_p"] = a.p.iloc[0] if len(a) else np.nan
+        rows.append(t)
+pd.concat(rows, ignore_index=True).to_csv(out / "fx13_with_vs_without_session.csv", index=False)
+v = MP[(MP["aggregate"] == "mean") & (MP.mouse_key == "9670_green1") & (MP.phase == "Pre") &
+       MP.job_id.isin(["FX01|PR_RL|primary", "FX13|PR_RL|without_d3_9670green1", "FX01|lpm_frame|primary",
+                       "FX13|lpm_frame|without_d3_9670green1"])]
+v.to_csv(out / "fx13_9670green1_pre_values.csv", index=False)
+print("assembled FX01 FX06 FX08 FX09 FX12 FX13")
