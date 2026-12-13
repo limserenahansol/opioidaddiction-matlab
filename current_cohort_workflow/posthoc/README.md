@@ -25,6 +25,10 @@ A copy of the project's `tools\posthoc\`:
   - Its days 3-5 values reproduce COMBINED / NEW2 (120 / 120).
 - **`exploratory/E1_pr_licks_v2_day13_first15m10s/`**: the E1 summary tables with day 13 in the first 15:10 (user 2026-12-06). PR stays the whole 20-min session.
 
+### `deck/` (added 2026-12-13)
+The PI deck code: the figure rule, the v3 / v4 deck builders with their checks, and the easy talk deck. See
+`deck/README.md`. Slide words with hard-coded results stay in the local project.
+
 ## Paths
 Following this repo's rules (no absolute paths, no personal details), the copies here write local places as placeholders:
 
