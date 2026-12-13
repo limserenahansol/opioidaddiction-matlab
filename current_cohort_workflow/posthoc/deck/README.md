@@ -22,6 +22,12 @@ Methods only: no figures, tables, decks or data. The slide-word files with hard-
     same numbers in EN and KR, word rules, layout).
   - `v4_figs.py`: the v4 figure switches (environment `PI_V4_*`; without them every figure is the v3 figure).
   - `fig_a7_days6_10.py`: slide A7 (p(lick), day 10 -> 11-13) with every Yoked day 6-10 drawn (2026-12-13).
+  - `fig_a6_days6_10.py`: slide A6 (p(lick), day 5 -> the Yoked days) with days 6-10; days 9-10 = the same Active
+    change test, added (not registered) (2026-12-13).
+  - `fig_b11a_equal_access.py`: slide B11a (TI vs morphine drops per mouse) on the Equal Access days, the package's
+    primary test (2026-12-13).
+  - `fig_b4_explain.py`: three plain explanation figures for slide B4 (reward pupil with licking taken out: the
+    drop-locked pupil and licks, the two ways of taking licking out, the three answers side by side) (2026-12-13).
 - `pi_talk_v1_code/`: `make_talk_v1.py`, the easy talk deck (19 slides, speech script in the notes); it imports
   `make_pi_v4` read only.
 
