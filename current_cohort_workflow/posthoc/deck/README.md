@@ -30,6 +30,9 @@ Methods only: no figures, tables, decks or data. The slide-word files with hard-
     drop-locked pupil and licks, the two ways of taking licking out, the three answers side by side) (2026-12-13).
 - `pi_talk_v1_code/`: `make_talk_v1.py`, the easy talk deck (19 slides, speech script in the notes); it imports
   `make_pi_v4` read only.
+  - `make_talk_v2.py` (2026-12-13): v2 = v1 + 4 slides after slide 14 (the plain reward-pupil figures of
+    `fig_b4_explain.py`, including the lick GLM explained with a made-up example); it runs v1's builders and checks
+    read only on the v2 words (the words file stays local).
 
 ## Paths
 As in `../README.md`: `<PROJECT_ROOT>`, `<USER_HOME>`, `<DRIVE_X>:`, `<USER>`.

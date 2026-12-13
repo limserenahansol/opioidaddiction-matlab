@@ -140,7 +140,7 @@ def e1():
             fontweight="bold")
     yb = 5.55                                                     # the 0-5 s bracket of the plain measure
     ax.plot([0, 0, 5, 5], [yb - 0.18, yb, yb, yb - 0.18], color=G.INK, lw=1.3, zorder=6)
-    ax.text(2.5, yb + 0.08, "0-5 s (plain measure, slide 42)", ha="center", va="bottom", fontsize=G.FS["band"],
+    ax.text(2.5, yb + 0.08, "0-5 s (the plain measure)", ha="center", va="bottom", fontsize=G.FS["band"],
             color=G.INK, fontweight="bold")
     r2, r5 = T.loc["b_raw_fam_Equal Access"], T.loc["c_drop_fam_Equal Access"]
     assert fp(r2.signflip_p) == "0.031" and fp(r5.signflip_p) == "0.28" and round(r2.effect, 2) == -1.41
@@ -175,7 +175,7 @@ def e1():
                          f"no detectable group difference, p {pl['Equal Access']}).", ha="center", va="bottom",
              fontsize=G.FS["label"], color=G.INK)
     fig.text(0.5, 0.018, "Licking itself can enlarge the pupil, so the rise after a drop mixes 'reward' and 'licking': "
-                         "slide B4 takes licking out in two ways (next figure).", ha="center", va="bottom",
+                         "next, two ways to take licking out.", ha="center", va="bottom",
              fontsize=G.FS["label"], fontweight="bold", color=G.INK)
     fig.savefig(OUT / name, dpi=G.DPI)
     plt.close(fig)
@@ -298,7 +298,7 @@ def e2():
     k3.tick_params(labelsize=G.FS["tick"] - 1, colors=G.INK2)
     k3.set_xlabel("s from one lick", fontsize=G.FS["xlab"] - 1)
     k3.set_ylabel("% of session\nmedian", fontsize=G.FS["ylab"] - 1)
-    k3.set_title("the small bump after ONE lick (fitted at the same time)", fontsize=G.FS["sub"] - 1,
+    k3.set_title("the small bump after ONE lick (fitted together)", fontsize=G.FS["sub"] - 1,
                  fontweight="bold", color=G.INK, pad=6)
     # the Passive group's 'every lick in' curve sits above 0 before the drop: the pre-drop gap of E3 panel 3
     k2.annotate("already higher\nbefore the drop", xy=(-1.0, 0.72), xytext=(-1.9, -0.45), ha="left", va="center",
@@ -312,6 +312,83 @@ def e2():
              va="bottom", fontsize=G.FS["label"] - 1, color=G.INK)
     fig.text(0.775, 0.025, "much smaller than dashed (licks left out of the model).", ha="center", va="bottom",
              fontsize=G.FS["label"] - 1, color=G.INK)
+    fig.savefig(OUT / name, dpi=G.DPI)
+    plt.close(fig)
+    return name
+
+
+# ================================================================================================ E1b
+def e1b():
+    """E1b (user 2026-12-13: 'need to explain lick GLM for the public as well'): the lick GLM in plain words, an
+    ILLUSTRATION with made-up event times and made-up bump shapes (no data, no numbers): every drop adds one bump,
+    every lick a small bump, the bumps add up to the pupil the model rebuilds; the computer picks the two shapes that
+    best rebuild the measured pupil of the whole session"""
+    name = "E1b_lick_glm_in_plain_words.png"
+    t = np.arange(0, 20.0001, 0.02)
+
+    def bump(t0, a, tau):                                         # alpha-shaped bump: 0 before t0, peak a at t0 + tau
+        x = np.clip(t - t0, 0, None) / tau
+        return a * x * np.exp(1 - x)
+
+    drops = [2.0, 12.5]
+    licks = [d + 0.3 + 0.2 * i for d in drops for i in range(8)] + [7.2 + 0.2 * i for i in range(6)]
+    dpart = sum(bump(d, 1.0, 1.6) for d in drops)
+    lparts = [bump(x, 0.16, 1.0) for x in licks]
+    lpart = sum(lparts)
+    COLD, COLL = "#B8860B", "#7F7F7F"
+    fig = plt.figure(figsize=(G.W, G.H), dpi=G.DPI)
+    gs = fig.add_gridspec(4, 2, left=0.215, right=0.985, top=0.86, bottom=0.12, hspace=0.55, wspace=0.08,
+                          width_ratios=[1.55, 1], height_ratios=[0.55, 1, 1, 1.25])
+    axs = [fig.add_subplot(gs[i, 0]) for i in range(4)]
+    tx = fig.add_subplot(gs[:, 1])
+    tx.axis("off")
+    fig.text(0.40, 0.955, "the lick GLM in plain words (illustration: made-up times and shapes)", ha="center",
+             va="center", fontsize=G.FS["title"] - 0.5, fontweight="bold", color=G.INK)
+    ev = axs[0]
+    for d in drops:
+        ev.plot([d, d], [0, 1.0], color=COLD, lw=3.0, solid_capstyle="butt")
+    for x in licks:
+        ev.plot([x, x], [0, 0.45], color=COLL, lw=1.6, solid_capstyle="butt")
+    ev.set_ylim(0, 1.15)
+    ev.set_ylabel("the times of\ndrops and licks", rotation=0, ha="right", va="center", fontsize=G.FS["band"],
+                  fontweight="bold", color=G.INK, labelpad=8, linespacing=1.1)
+    ev.text(drops[0] + 0.15, 1.0, "drop", ha="left", va="top", fontsize=G.FS["band"], fontweight="bold", color=COLD)
+    ev.text(7.7, 0.6, "licks without a drop", ha="center", va="bottom", fontsize=G.FS["band"], color=COLL,
+            fontweight="bold")
+    rows = [(axs[1], "① every drop adds\none bump", [dpart], COLD, 2.6, 1.45),
+            (axs[2], "② every lick adds a small\nbump; many licks add up", lparts + [lpart], COLL, 2.6, 1.45),
+            (axs[3], "③ added together = the\npupil the model rebuilds", [dpart + lpart], G.INK, 2.8, 2.6)]
+    for ax, lab, curves, col, lw, top in rows:
+        for j, c in enumerate(curves):
+            last = j == len(curves) - 1
+            ax.plot(t, c, color=col, lw=lw if last else 0.8, alpha=1.0 if last else 0.55, zorder=3 if last else 2)
+        ax.set_ylim(-0.05, top)
+        ax.set_ylabel(lab, rotation=0, ha="right", va="center", fontsize=G.FS["band"], fontweight="bold", color=G.INK,
+                      labelpad=8, linespacing=1.1)
+    axs[3].plot(t, dpart, color=COLD, lw=1.4, ls=(0, (4, 2)), zorder=2)
+    axs[3].text(5.6, 2.55, "dashed = the drop's own part", ha="left", va="top", fontsize=G.FS["band"], color=COLD,
+                fontweight="bold")
+    for ax in axs:
+        ax.set_xlim(0, 20)
+        ax.set_yticks([])
+        ax.spines["left"].set_visible(False)
+        for d in drops:
+            ax.axvline(d, color=COLD, lw=0.8, ls=(0, (2, 3)), alpha=0.6, zorder=1)
+        if ax is not axs[3]:
+            ax.set_xticks([])
+            ax.spines["bottom"].set_visible(False)
+    axs[3].set_xticks(range(0, 21, 5))
+    axs[3].tick_params(labelsize=G.FS["tick"], colors=G.INK2)
+    axs[3].set_xlabel("time (s)", fontsize=G.FS["xlab"])
+    steps = ("How the computer uses it:\n\n"
+             "1  mark the time of every drop\n    and every lick\n\n"
+             "2  find the two bump shapes\n    (one drop, one lick) that best\n    rebuild the measured pupil of\n"
+             "    the whole session\n\n"
+             "3  keep the drop's bump = the\n    drop's own response, with\n    licking already counted\n\n"
+             "Hard part: licks come right\nafter drops, so the two are\nhard to tell apart.")
+    tx.text(0.02, 0.5, steps, ha="left", va="center", fontsize=G.FS["label"], color=G.INK, linespacing=1.18,
+            transform=tx.transAxes, bbox=dict(boxstyle="round,pad=0.6", fc="white", ec=G.HL_EDGE, lw=1.3))
+    rec(name, 0, "-", "illustration: made-up event times and bump shapes", "no data, no numbers")
     fig.savefig(OUT / name, dpi=G.DPI)
     plt.close(fig)
     return name
@@ -419,7 +496,7 @@ def e3():
            f"Re-exposure gone;\nnew (3 v 3): no detectable difference"]
     for ax, s in zip(axs, txt):
         box(ax, 0.5, -0.17, s, va="top", fs=G.FS["label"] - 1)
-    fig.text(0.5, 0.062, "Same drops, three ways of taking licking out, different answers:", ha="center", va="bottom",
+    fig.text(0.5, 0.062, "One set of drops, three ways of taking licking out, different answers:", ha="center", va="bottom",
              fontsize=G.FS["label"], fontweight="bold", color="#B03A2E")
     fig.text(0.5, 0.012, "the reward-pupil group difference is weak and depends on the method, so the main slides use 1 "
                          "(nothing taken out).", ha="center", va="bottom", fontsize=G.FS["label"], fontweight="bold",
@@ -430,7 +507,7 @@ def e3():
 
 
 if __name__ == "__main__":
-    made = [e1(), e2(), e3()]
+    made = [e1(), e1b(), e2(), e3()]
     pd.DataFrame(NUM).to_csv(OUT / "numbers_used.csv", index=False, encoding="utf-8")
     print("figures:", made)
     print(pd.DataFrame(NUM)[["figure", "printed", "source"]].to_string(index=False))
